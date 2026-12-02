@@ -17,9 +17,10 @@ for installed compilers. v1.2.5 fixes the Windows installer script and the
 adds the `rt` runtime and cross-target `rt build`, and ships the `args`, `fmt`,
 `csv`, `ini`, `glob`, `html`, `clock`, and `env` modules. It also accepts
 English aliases such as `fn`, `return`, `else`, `unless`, `until`, `var`, and
-`const`, plus an optional trailing `!`.
+`const`, plus an optional trailing `!`. v1.2.7 makes `rusk` the default
+`cargo run` binary again, so the quick-start commands work from a checkout.
 
-This guide is for v1.2.6. For the exact language rules, see
+This guide is for v1.2.7. For the exact language rules, see
 [`docs/SPEC.md`](../docs/SPEC.md). For a quick overview, see the
 [`README`](../README.md).
 
@@ -144,7 +145,7 @@ Check the version:
 
 ```console
 $ rusk version
-rusk 1.2.6 — code, baked ahead of time
+rusk 1.2.7 — code, baked ahead of time
 ```
 
 ## 3. Your first program
@@ -272,7 +273,7 @@ that produced those images, so another machine can rebuild it.
 $ rusk toast hello.rk
 toasted hello.rk -> hello.tst (80.9 KB, aarch64, x86_64, windows-x86_64, 0 dependencies)
 $ rusk check hello.tst
-hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.2.6)
+hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.2.7)
   aarch64: 6.7 KB code, 357 B data, 1088.2 KB zeroed
   x86_64: 33.5 KB code, 357 B data, 1088.2 KB zeroed
   windows-x86_64: 39.2 KB code, 425 B data, 1088.2 KB zeroed
@@ -1483,7 +1484,7 @@ not a full npm metadata index.
 
 ## 14. What ships with Rusk
 
-Everything in this section is present in the v1.2.6 tree. The helper libraries
+Everything in this section is present in the v1.2.7 tree. The helper libraries
 are ordinary Rusk source, not compiler magic, so you can read or copy them.
 
 | Path | What it is |
