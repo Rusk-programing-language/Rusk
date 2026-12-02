@@ -69,6 +69,12 @@ frameworks keep their own folder with internal modules.
 | `path/path.rk` | `path_` | join, base, dir, extension, stem, components, normalization (text only) |
 | `shutils/shutils.rk` | `shutils_` | shell quoting, silent commands, mkdir/copy/move/remove, word splitting |
 | `text/text.rk` | `text_` | trim, split, join, replace, case, padding, number/text conversion, shell quoting |
+| `args/args.rk` | `args_` | argument count and lookup, flag detection, values after flags, numeric arguments |
+| `fmt/fmt.rk` | `fmt_` | padding, centring, number fields, pairs, table rows, rules, and banners |
+| `csv/csv.rk` | `csv_` | quote-aware encoding and decoding of fields, rows, and tables |
+| `ini/ini.rk` | `ini_` | INI parsing, section and key lookup, rendering, setting, removal |
+| `glob/glob.rk` | `glob_` | `*` and `?` wildcard matching, any-match, and filtering |
+| `html/html.rk` | `html_` | escaping, tags, attributes, links, lists, entities, full pages |
 | `bytes/bytes.rk` | `bytes_` | byte length, slices, find, split, reverse, hex encode/decode |
 | `maps/maps.rk` | `maps_` | ordered maps as `[key, value]` pair lists, plus ordered sets |
 | `result/result.rk` | `result_` | `["ok", value]` / `["error", message]` results and unwrap helpers |
@@ -98,8 +104,8 @@ import "npmwork"
 ```
 
 The system/IO side lives in [`../rusklib/`](../rusklib/README.md): `http`,
-`cache`, `fs_fast`, `platform`, `term`, `bench`, and `files`. The one-import
-bundle is `import "rusklib/rusklib"`.
+`cache`, `fs_fast`, `platform`, `term`, `bench`, `clock`, `env`, and `files`.
+The one-import bundle is `import "rusklib/rusklib"`.
 
 ## Rules for adding a module
 

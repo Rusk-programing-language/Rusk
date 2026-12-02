@@ -70,10 +70,13 @@ the language's own file primitives instead. The canonical source is
 | `platform/platform.rk` | `platform_` | OS, arch, libc, home, temp, shell, environment |
 | `term/term.rk` | `term_` | colour, progress bars, gauges, spinners, rules |
 | `bench/bench.rk` | `bench_` | nanosecond timers and phase reports via POSIX `date` |
+| `clock/clock.rk` | `clock_` | wall-clock readings, elapsed seconds, reports, and waiting via POSIX `date` and `sleep` |
+| `env/env.rk` | `env_` | environment reads, fallbacks, defaulted numbers, truth flags, home/path/temp |
 
 Rusk has no native TLS, DNS, clock, or hashing primitive. `http` uses `curl`
-for DNS and TLS; `bench` uses `date +%s%N`; the generic `sha` and `gzip`
-modules in `ruskmods/` use the matching POSIX commands. Raw Rusk sockets are
+for DNS and TLS; `bench` and `clock` use `date +%s%N`; `clock_wait` uses
+`sleep`; the generic `sha` and `gzip` modules in `ruskmods/` use the matching
+POSIX commands. Raw Rusk sockets are
 IPv4-only with no DNS, TLS, or timeouts, so the HTTP module deliberately does
 not use them. These helpers are honest about the tools they need.
 
@@ -81,10 +84,14 @@ not use them. These helpers are honest about the tools they need.
 import "rusklib/http"
 import "rusklib/cache"
 import "rusklib/term"
+import "rusklib/clock"
+import "rusklib/env"
 
 say http_cache_key with "https://example.com"
 say cache_root
 say term_progress with 3 and 10 and 20
+say clock_now
+say env_or with "EDITOR" and "vi"
 ```
 
 ## `database/` — SQLite-like files

@@ -1827,3 +1827,198 @@ fn the_new_module_libraries_run_together() {
     assert_eq!(stderr, "");
     assert_eq!(code, 0);
 }
+
+#[test]
+fn english_aliases_run_like_the_originals() {
+    let src = concat!(
+        "var count be 0!\n",
+        "const limit be 3!\n",
+        "fn bump with n as a number:\n",
+        "    return n + 1\n",
+        "function label with n as a number:\n",
+        "    unless n is 0:\n",
+        "        return \"nonzero\"\n",
+        "    else:\n",
+        "        return \"zero\"\n",
+        "var add_one be func with x as a number:\n",
+        "    return x + 1\n",
+        "say call add_one with 4\n",
+        "until count is limit:\n",
+        "    set count to bump with count\n",
+        "    say count\n",
+        "say label with count\n",
+        "if count is 3:\n",
+        "    say \"three\"\n",
+        "else if count is 2:\n",
+        "    say \"two\"\n",
+        "else:\n",
+        "    say \"other\"\n",
+    );
+    let (stdout, stderr, code) = run_full("english_aliases", src);
+    assert_eq!(stdout, "5\n1\n2\n3\nnonzero\nthree\n");
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
+fn the_text_and_markup_modules_run_together() {
+    let src = concat!(
+        "import \"ini\"\n",
+        "import \"glob\"\n",
+        "import \"html\"\n",
+        "\n",
+        "let source be \"; comment\\nname = Rusk\\n[server]\\nhost = localhost\\nport = 8080\\n\"\n",
+        "say ini_get with source and \"\" and \"name\"\n",
+        "say ini_has with source and \"server\" and \"port\"\n",
+        "say ini_sections with source\n",
+        "say ini_keys with source and \"server\"\n",
+        "say ini_render with (ini_entries with source)\n",
+        "\n",
+        "let updated be ini_set with source and \"server\" and \"port\" and \"9090\"\n",
+        "say ini_get with updated and \"server\" and \"port\"\n",
+        "let removed be ini_remove with updated and \"server\" and \"host\"\n",
+        "say ini_get with removed and \"server\" and \"host\"\n",
+        "\n",
+        "say glob_match with \"src/*.rk\" and \"src/main.rk\"\n",
+        "say glob_match with \"src/*.rk\" and \"src/deep/main.rk\"\n",
+        "say glob_match with \"a?c\" and \"abc\"\n",
+        "say glob_match with \"a?c\" and \"ac\"\n",
+        "say glob_has_wildcard with \"plain\"\n",
+        "say glob_match_any with [\"*.rk\", \"*.md\"] and \"guide.md\"\n",
+        "say glob_filter with [\"*.rk\"] and [\"a.rk\", \"b.md\", \"c.rk\"]\n",
+        "\n",
+        "say html_escape with \"<a & \\\"b\\\">\"\n",
+        "say html_unescape with \"&lt;p&gt; &amp; &#39;x&#39;\"\n",
+        "say html_tag with \"p\" and \"<hi>\"\n",
+        "say html_attribute with \"class\" and \"a b\"\n",
+        "say html_link with \"/?a=1&b=2\" and \"a & b\"\n",
+        "say html_list with [\"one\", \"<two>\"]\n",
+        "say html_entity with 169\n",
+        "say html_page with \"Rusk\" and \"<p>hi</p>\"\n",
+    );
+    let (stdout, stderr, code) = run_full("text_and_markup_modules", src);
+    assert_eq!(
+        stdout,
+        concat!(
+            "Rusk\n",
+            "true\n",
+            "[, server]\n",
+            "[host, port]\n",
+            "name = Rusk\n",
+            "\n",
+            "[server]\n",
+            "host = localhost\n",
+            "port = 8080\n",
+            "9090\n",
+            "\n",
+            "true\n",
+            "true\n",
+            "true\n",
+            "false\n",
+            "false\n",
+            "true\n",
+            "[a.rk, c.rk]\n",
+            "&lt;a &amp; &quot;b&quot;&gt;\n",
+            "<p> & 'x'\n",
+            "<p>&lt;hi&gt;</p>\n",
+            "class=\"a b\"\n",
+            "<a href=\"/?a=1&amp;b=2\">a &amp; b</a>\n",
+            "<ul><li>one</li><li>&lt;two&gt;</li></ul>\n",
+            "&#169;\n",
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Rusk</title></head><body><p>hi</p></body></html>\n",
+        )
+    );
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
+fn the_convenience_modules_run_together() {
+    let src = concat!(
+        "import \"args\"\n",
+        "import \"fmt\"\n",
+        "import \"csv\"\n",
+        "import \"rusklib/env\"\n",
+        "\n",
+        "say args_count\n",
+        "say args_at with 1\n",
+        "say args_first\n",
+        "say args_last\n",
+        "say args_is_flag with \"--verbose\"\n",
+        "say args_has_flag with \"--verbose\"\n",
+        "say args_value_after with \"--name\"\n",
+        "say args_number_at with 2\n",
+        "say args_flag_count\n",
+        "\n",
+        "say fmt_left with \"hi\" and 4\n",
+        "say fmt_right with \"hi\" and 4\n",
+        "say fmt_center with \"hi\" and 6\n",
+        "say fmt_number with 7 and 3\n",
+        "say fmt_zeroes with 7 and 3\n",
+        "say fmt_pair with \"Name\" and \"Rusk\"\n",
+        "say fmt_words with [\"one\", \"two\", \"three\"]\n",
+        "say fmt_rule with 5\n",
+        "say fmt_banner with \"Rusk\" and 10\n",
+        "\n",
+        "let fields be [\"a\", \"b,c\", \"say \\\"hi\\\"\"]\n",
+        "let line be csv_encode_row with fields\n",
+        "say line\n",
+        "for each field in (csv_decode_row with line):\n",
+        "    say field\n",
+        "let table be [[\"name\", \"age\"], [\"Ada\", \"36\"]]\n",
+        "say csv_encode with table\n",
+        "\n",
+        "say env_get with \"RUSK_TEST_NAME\"\n",
+        "say env_or with \"RUSK_SURELY_MISSING\" and \"fallback\"\n",
+        "say env_number_or with \"RUSK_TEST_NUMBER\" and 9\n",
+        "say env_is_true with \"RUSK_TEST_FLAG\"\n",
+        "say env_home\n",
+    );
+    let (stdout, stderr, code) = run_with(
+        "convenience_modules",
+        src,
+        &["alpha", "beta", "--verbose", "--name", "Rusk"],
+        None,
+        &[
+            ("RUSK_TEST_NAME", "demo"),
+            ("RUSK_TEST_NUMBER", "42"),
+            ("RUSK_TEST_FLAG", "yes"),
+            ("HOME", "/home/tester"),
+        ],
+    );
+    assert_eq!(
+        stdout,
+        concat!(
+            "5\n",
+            "alpha\n",
+            "alpha\n",
+            "Rusk\n",
+            "true\n",
+            "true\n",
+            "Rusk\n",
+            "-1\n",
+            "2\n",
+            "hi  \n",
+            "  hi\n",
+            "  hi  \n",
+            "  7\n",
+            "007\n",
+            "Name: Rusk\n",
+            "one two three\n",
+            "=====\n",
+            "== Rusk ==\n",
+            "a,\"b,c\",\"say \"\"hi\"\"\"\n",
+            "a\n",
+            "b,c\n",
+            "say \"hi\"\n",
+            "name,age\nAda,36\n",
+            "demo\n",
+            "fallback\n",
+            "42\n",
+            "true\n",
+            "/home/tester\n",
+        )
+    );
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}

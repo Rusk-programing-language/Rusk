@@ -1,0 +1,57 @@
+# glob.rk — `*` and `?` wildcard matching written in Rusk.
+#
+# Import it with `import "glob"`. Every public name starts with `glob_`. `*`
+# matches any run of bytes, including none, and `?` matches exactly one byte.
+# Matching walks both pieces of text from left to right and backtracks to the
+# most recent `*` on a mismatch, so it stays fast on ordinary path patterns.
+
+import "text"
+
+# True when `pattern` contains a wildcard.
+to glob_has_wildcard with pattern as a view of text:
+    give back (text_contains with pattern and "*") or (text_contains with pattern and "?")
+
+# True when `value` matches `pattern`.
+to glob_match with pattern as a view of text and value as a view of text:
+    let p be 1
+    let v be 1
+    let star be 0
+    let mark be 0
+    let pn be length of pattern
+    let vn be length of value
+    while v is at most vn:
+        if p is at most pn:
+            let piece be letter p of pattern
+            if piece is "?" or piece is (letter v of value):
+                set p to p + 1
+                set v to v + 1
+                continue
+            if piece is "*":
+                set star to p
+                set mark to v
+                set p to p + 1
+                continue
+        if star is not 0:
+            set p to star + 1
+            set mark to mark + 1
+            set v to mark
+            continue
+        give back false
+    while p is at most pn and (letter p of pattern) is "*":
+        set p to p + 1
+    give back p is more than pn
+
+# True when any pattern matches `value`.
+to glob_match_any with patterns as a view of a list of text and value as a view of text:
+    for each pattern in patterns:
+        if glob_match with pattern and value:
+            give back true
+    give back false
+
+# The values that match at least one pattern, in their original order.
+to glob_filter with patterns as a view of a list of text and values as a view of a list of text:
+    let out be an empty list of text
+    for each value in values:
+        if glob_match_any with patterns and value:
+            add value to out
+    give back out

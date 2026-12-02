@@ -1,0 +1,53 @@
+# html.rk — small HTML builders written in Rusk.
+#
+# Import it with `import "html"`. Every public name starts with `html_`. The
+# escape helpers cover the five characters that matter in HTML text and
+# attributes: `&`, `<`, `>`, `"`, and `'`. Builders return one-line pieces of
+# HTML; join them yourself when you want indentation.
+
+import "text"
+
+# Escape text for an HTML element or attribute value.
+to html_escape with s as a view of text:
+    let out be text_replace with s and "&" and "&amp;"
+    set out to text_replace with out and "<" and "&lt;"
+    set out to text_replace with out and ">" and "&gt;"
+    set out to text_replace with out and "\"" and "&quot;"
+    set out to text_replace with out and "'" and "&#39;"
+    give back out
+
+# Turn the five standard escapes back into characters.
+to html_unescape with s as a view of text:
+    let out be text_replace with s and "&lt;" and "<"
+    set out to text_replace with out and "&gt;" and ">"
+    set out to text_replace with out and "&quot;" and "\""
+    set out to text_replace with out and "&#39;" and "'"
+    set out to text_replace with out and "&amp;" and "&"
+    give back out
+
+# One element around escaped text, for example `html_tag with "p" and "hi"`.
+to html_tag with name as a view of text and body as a view of text:
+    give back "<" + name + ">" + (html_escape with body) + "</" + name + ">"
+
+# One attribute, for example `html_attribute with "class" and "lead"`.
+to html_attribute with name as a view of text and value as a view of text:
+    give back name + "=\"" + (html_escape with value) + "\""
+
+# A link element with an escaped URL and label.
+to html_link with href as a view of text and label as a view of text:
+    give back "<a href=\"" + (html_escape with href) + "\">" + (html_escape with label) + "</a>"
+
+# An unordered list with one escaped item per entry.
+to html_list with items as a view of a list of text:
+    let out be "<ul>"
+    for each item_text in items:
+        set out to out + "<li>" + (html_escape with item_text) + "</li>"
+    give back out + "</ul>"
+
+# A numeric character reference, for example `html_entity with 169`.
+to html_entity with code as a number:
+    give back "&#" + (text_from_number with code) + ";"
+
+# A complete HTML5 document around an escaped title and raw body markup.
+to html_page with title as a view of text and body as a view of text:
+    give back "<!doctype html><html><head><meta charset=\"utf-8\"><title>" + (html_escape with title) + "</title></head><body>" + body + "</body></html>"

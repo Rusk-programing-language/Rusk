@@ -1,0 +1,37 @@
+# clock.rk — wall-clock readings built on the bench helpers.
+#
+# Import it with `import "rusklib/clock"`. Every public name starts with
+# `clock_`. Rusk has no native clock primary, so readings use the POSIX `date`
+# command and sleeping uses `sleep`; both need `/bin/sh`. Readings are
+# wall-clock time, not monotonic, and may move backwards when the system clock
+# is adjusted.
+
+import "bench/bench"
+import "text"
+
+# The current Unix time in nanoseconds, as decimal text.
+to clock_now:
+    give back bench_now
+
+# The current Unix time as a whole number of nanoseconds, or -1 on failure.
+to clock_nanos:
+    give back bench_parse with (clock_now)
+
+# Nanoseconds between two readings, or 0 for bad input or backwards time.
+to clock_elapsed with start as view of text and finish as view of text:
+    give back bench_elapsed with start and finish
+
+# Whole seconds between two readings.
+to clock_seconds with start as view of text and finish as view of text:
+    give back bench_seconds with (bench_elapsed with start and finish)
+
+# A one-line report for two readings.
+to clock_report with start as view of text and finish as view of text:
+    give back bench_report with start and finish
+
+# Wait for a whole number of seconds. A negative count waits for zero.
+to clock_wait with seconds as a number:
+    let count be seconds
+    if count is less than 0:
+        set count to 0
+    run command ("sleep " + (text_from_number with count))

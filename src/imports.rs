@@ -19,8 +19,38 @@
 use crate::ast::{Expr, Program, Stmt};
 use crate::lexer::lex;
 use crate::parser::parse;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::hash::{Hash, Hasher};
+use std::path::{Component, Path, PathBuf};
+
+/// One source file captured inside a portable toast. `path` is a relative,
+/// slash-separated key such as `app.rk` or `ruskmods/text/text.rk`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// The complete import closure of a program, captured so a toast can be
+/// compiled again on a different machine.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourceBundle {
+    /// The file to compile when the toast is rebuilt.
+    pub root: String,
+    /// Every file that was read, including the root.
+    pub files: Vec<SourceFile>,
+}
+
+impl SourceBundle {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.files.len()
+    }
+}
 
 struct Loader {
     /// A file and a namespace are loaded together at most once per bake.
@@ -29,6 +59,8 @@ struct Loader {
     /// Namespace prefixes already handed out, so two files with the same stem
     /// do not quietly share one name.
     claimed: HashMap<String, PathBuf>,
+    /// Every source file read while expanding, with the text still attached.
+    recorded: Vec<(PathBuf, String)>,
 }
 
 /// Expand imports in a source string. `base` is the directory relative paths
@@ -40,14 +72,84 @@ pub fn expand(source: &str, base: Option<&Path>) -> Result<Program, String> {
 /// Read a file and expand every import it reaches. Errors name the file they
 /// came from.
 pub fn expand_file(path: &Path) -> Result<Program, String> {
+    let (program, _) = expand_file_with_sources(path)?;
+    Ok(program)
+}
+
+/// Like [`expand_file`], but also capture the source text of every file that
+/// was read. A toast uses this bundle to compile the same program on another
+/// machine, where the original checkout or installed library tree may not
+/// exist.
+pub fn expand_file_with_sources(path: &Path) -> Result<(Program, SourceBundle), String> {
     let source =
         std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
     let canon = canonical(path);
+    let root_parent = canon
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
     let mut loader = Loader::new();
+    loader.recorded.push((canon.clone(), source.clone()));
     loader.stack.push(canon);
     let program = loader.expand_source(&source, path.parent(), Some(path), "")?;
     loader.stack.pop();
-    Ok(program)
+
+    let root = source_key(&canonical(path), &root_parent);
+    let mut seen = HashSet::new();
+    let mut files = Vec::new();
+    for (file, text) in &loader.recorded {
+        let key = source_key(file, &root_parent);
+        if seen.insert(key.clone()) {
+            files.push(SourceFile {
+                path: key,
+                text: text.clone(),
+            });
+        }
+    }
+    Ok((program, SourceBundle { root, files }))
+}
+
+/// Choose a portable key for one source file. Files beside the program keep
+/// their relative path; bundled libraries keep their `ruskmods/`, `rusklib/`,
+/// or `fastlib/` prefix. Anything else gets a hashed name so two unrelated
+/// files with the same base name cannot overwrite each other.
+fn source_key(path: &Path, root_parent: &Path) -> String {
+    if let Ok(relative) = path.strip_prefix(root_parent) {
+        let key = slash_path(relative);
+        if !key.is_empty() {
+            return key;
+        }
+    }
+    let parts: Vec<String> = path
+        .components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    if let Some(index) = parts
+        .iter()
+        .rposition(|name| matches!(name.as_str(), "ruskmods" | "rusklib" | "fastlib"))
+    {
+        return parts[index..].join("/");
+    }
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "source.rk".to_string());
+    format!("_external/{:016x}/{name}", hasher.finish())
+}
+
+fn slash_path(path: &Path) -> String {
+    path.components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 impl Loader {
@@ -56,6 +158,7 @@ impl Loader {
             loaded: HashSet::new(),
             stack: Vec::new(),
             claimed: HashMap::new(),
+            recorded: Vec::new(),
         }
     }
 
@@ -172,6 +275,7 @@ impl Loader {
 
             let imported = std::fs::read_to_string(&resolved)
                 .map_err(|e| format!("can't read {}: {e}", resolved.display()))?;
+            self.recorded.push((canon.clone(), imported.clone()));
             self.stack.push(canon.clone());
             let expanded =
                 self.expand_source(&imported, resolved.parent(), Some(&resolved), &namespace)?;

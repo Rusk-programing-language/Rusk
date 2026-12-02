@@ -1,10 +1,10 @@
-# The Rusk Language — Specification v1.2.5
+# The Rusk Language — Specification v1.2.6
 
 Rusk is a small, English-shaped language with an ahead-of-time compiler that
-emits native machine code directly. This document describes exactly what v1.2.5
+emits native machine code directly. This document describes exactly what v1.2.6
 accepts and what it guarantees.
 
-Status: **v1.2.5, Linux on AArch64 and x86-64, plus experimental Windows
+Status: **v1.2.6, Linux on AArch64 and x86-64, plus experimental Windows
 x86-64 output**. The compiler also builds and runs on Windows x86-64. Windows
 x86-64 programs can create native GUI windows through the `simple` primaries;
 on other targets those primaries are safe no-ops. Toast files (`.tst`) can hold
@@ -66,9 +66,11 @@ variable loaves be 3          # exactly the same as: let loaves be 3
 
 - `let NAME be VALUE` declares a new thing. Declaring a name twice is an error;
   use `set` to change it.
-- `variable NAME be VALUE` is another spelling of `let`.
+- `variable NAME be VALUE` and `var NAME be VALUE` are other spellings of
+  `let`.
 - `constant NAME be VALUE` declares a name that can never be replaced with
-  `set`. Its value is fixed when the line runs.
+  `set`. Its value is fixed when the line runs. `const NAME be VALUE` is
+  another spelling.
 - `set NAME to VALUE` assigns to an existing thing. The new value must be the
   same kind as the old one; Rusk will not change a thing's kind.
 
@@ -161,6 +163,10 @@ say true
 `say` writes its value to standard output followed by a newline. Text and truth
 values print as themselves (`true` / `false`); numbers print in decimal, with a
 minus sign when negative.
+
+A plain statement may end with an optional `!`, so `say "Hello, world."!` reads
+the same as the version without it. The mark is a statement terminator, not an
+operator; Rusk spells logical negation as `not`.
 
 ### System input and output
 
@@ -509,19 +515,27 @@ otherwise:
     say "Just right."
 ```
 
-`otherwise` is optional. You can chain conditions with `otherwise if`:
+`otherwise` is optional. `else` is another spelling of `otherwise`, so both
+read the same. You can chain conditions with `otherwise if` or `else if`:
 
 ```rusk
 if score is at least 90:
     say "A"
-otherwise if score is at least 70:
+else if score is at least 70:
     say "B"
-otherwise:
+else:
     say "C"
 ```
 
-`otherwise if CONDITION:` is simply an `if` living in the else branch, so only
-the first matching branch runs.
+`else if CONDITION:` is simply an `if` living in the else branch, so only the
+first matching branch runs.
+
+`unless CONDITION:` is `if not CONDITION:` in one English word:
+
+```rusk
+unless name is "":
+    say "Hello, " + name
+```
 
 The condition must be a truth value. A bare number is not accepted as a
 condition — write `is not 0` if that is what you mean.
@@ -548,6 +562,14 @@ while n is less than 3:
 ```
 
 The condition is re-evaluated before each iteration and must be a truth value.
+
+`until CONDITION:` is `while not CONDITION:` in one English word:
+
+```rusk
+until n is 3:
+    say n
+    set n to n + 1
+```
 
 `for each` counts through a range, inclusive at both ends:
 
@@ -609,13 +631,16 @@ to roll:
     say "rolling..."
 ```
 
-- `to NAME:` starts a function with no parameters.
+- `to NAME:` starts a function with no parameters. `function`, `func`, `fun`,
+  `fn`, and `define` are accepted in place of `to`, so `fn double with ...`
+  reads naturally.
 - `to NAME with P as KIND and P as KIND:` declares parameters; `and` separates
   them. A function may have at most 128 parameters.
 - Writing `P as a view of KIND` makes a **borrowed** parameter: the caller's
   value is lent read-only instead of being moved. See §4.1.
 - A function body is an indented block, just like an `if`.
 - `give back VALUE` ends the function and hands `VALUE` to the caller.
+  `return VALUE` is another spelling.
 
 Kinds are written `a number`, `text`, `a truth value` (`a boolean` works too),
 and list kinds such as `a list of numbers`, `a list of text`,
@@ -640,7 +665,7 @@ An argument is a full expression, so `double with 3 + 1` passes `3 + 1`.
 Parenthesize if you mean something else: `(double with 3) + 1`.
 
 **What a function gives back is inferred.** The compiler looks at every
-`give back` in the body; they must all agree on a kind. A function with no
+`give back` (or `return`) in the body; they must all agree on a kind. A function with no
 `give back` gives back *nothing* and cannot be used as a value — call it as a
 statement. Recursion is supported, and the compiler works out the return kind
 from the base case:
@@ -727,8 +752,9 @@ say call add_base with 5      # 15
 ```
 
 - A closure is written `a function with ...:` (the article is optional, so
-  `function with ...:` works too) and may take the same parameter list and
-  borrowed views as a named function.
+  `function with ...:` works too; `func`, `fun`, and `fn` are accepted as
+  well) and may take the same parameter list and borrowed views as a named
+  function.
 - A function literal is a value expression. It can be stored, added to a list,
   passed, given back, and called like any other function value.
 - Free names are captured when the closure is made. Numbers and truth values
@@ -1095,14 +1121,29 @@ default. `rusk run` also accepts `--target`, but then the host must be able to
 execute that architecture, for example through `binfmt_misc` or QEMU; a Windows
 image is refused before anything is written.
 
-`rusk toast file.rk [-o OUT.tst] [--target ...]` bakes once and writes a
-portable `.tst` container. With no `--target` it stores both Linux
-architectures; `--target` may be repeated or comma-separated, and `--target
-all` means both Linux targets. `rusk run file.tst`, `rusk build file.tst`, and
-`rusk check file.tst` read the container instead of the source. A
-single-image toast is built for its only target when the host target is
-absent; a multi-image toast needs an explicit `--target` unless the host image
-is present.
+`rusk toast file.rk [-o OUT.tst] [--target ...] [--no-source]` bakes once and
+writes a portable `.tst` container. With no `--target` it stores every image
+the compiler can bake: AArch64, x86-64, and experimental Windows x86-64.
+`--target` may be repeated or comma-separated, and `--target all` has the same
+meaning as the default. Unless `--no-source` is given, the toast also embeds
+the full import closure of the source program. `rusk run file.tst`,
+`rusk build file.tst`, and `rusk check file.tst` read the container instead of
+the source. A single-image toast is built for its only target when the host
+target is absent; a multi-image toast needs an explicit `--target` unless the
+host image is present.
+
+`rt file.tst` (also available as `rusktime`) is the toast runtime. It chooses a
+matching precompiled image for the host OS. When the toast has no matching
+image but does carry embedded source, `rt` materialises that source in a
+private temporary directory, compiles it for the host, and runs the result.
+`rt build file.tst [-o OUT] [--target ARCH]` writes one native executable.
+Without `--target` it uses the host; an explicit `ARCH` selects `aarch64`,
+`x86_64`, or experimental `windows` and can cross-build. A missing image for
+the chosen target is rebuilt from embedded source when available. This makes
+`rt build --target windows -o app.exe app.tst` produce a Windows `.exe` on a
+Linux host. `rt check file.tst` validates the container without executing it.
+Native macOS execution requires a Mach-O backend, which is not implemented;
+the runtime reports that limitation rather than running an unrelated image.
 
 Release builds are published both as glibc-linked and statically linked musl
 binaries for AArch64 and x86-64, so the compiler also runs on Termux, Alpine,
@@ -1144,19 +1185,31 @@ programs compile or what they print.
 
 A toast is a whole-program container, not a relocatable object format and not a
 linker. It stores the finished machine code, read-only data, zeroed-data size,
-and Windows import names for each image. All integers are little endian.
+and Windows import names for each image. Version 2 may also store the source
+closure needed to rebuild the program on another host. All integers are little
+endian.
 
 ```text
 magic            8 bytes   "RTOAST1\n"
-version          u16       1
+version          u16       1 (images only) or 2 (with embedded source)
 flags            u16       0
 image count      u32       1..8
 metadata length  u32
-reserved         u32       0
+source length    u32       0 in version 1
 metadata         UTF-8 lines, "key: value\n"
+source bundle    optional RUSKSRC blob, present when source length is nonzero
 images           repeated image records
 checksum         u64       FNV-1a over every preceding byte
 ```
+
+A version 2 source bundle starts with `RUSKSRC\n`, then the UTF-8 root path as
+a `u32` length and bytes, a `u32` file count, and that many records. Each record
+is a `u32` path length, a slash-separated relative UTF-8 path, a `u32` text
+length, and the UTF-8 source text. Paths stay inside the bundle: no absolute
+paths, backslashes, empty parts, `.`, or `..`. The root must be one of the
+stored files. `rt` writes these files below a private temporary directory and
+compiles the root there, so imports resolve against the embedded tree rather
+than the machine that made the toast.
 
 An image record is:
 
@@ -1353,7 +1406,8 @@ value; the ownership pass is what prevents it from being moved or changed.
   Windows CI runner.
 - Toast files hold whole finished programs. They cannot be linked, combined,
   or patched, they contain no relocations or symbols, and they are unsigned.
-  A toast holds at most 8 images and one image per target.
+  A toast holds at most 8 images and one image per target. A version 2 source
+  bundle is limited to 512 files, 1 MiB per file, and 8 MiB in total.
 - At most 128 parameters per function. There is no function overloading.
 
 ## 16. Simple GUI primaries
@@ -1436,7 +1490,11 @@ the full module/library layout, the `npmwork` framework, nested same-named impor
 resolution, and bundled-library lookup beside the compiler. v1.2.4 added the
 shell-backed `rusklib/database` library, installed library folders in the POSIX
 installer, and `E05` classification for missing imports. v1.2.5 fixed the
-Windows PowerShell installer parsing and the `simple` GUI event loop.
+Windows PowerShell installer parsing and the `simple` GUI event loop. v1.2.6
+made toasts carry their source closure and run or rebuild on another host,
+added `rt build --target`, shipped the convenience and text/markup modules,
+and accepted English aliases such as `fn`, `return`, `else`, `unless`, `until`,
+`var`, `const`, and a trailing `!`.
 What remains:
 
 - full self-hosting: writing the Rusk compiler itself in Rusk. The current

@@ -28,6 +28,15 @@ syscalls.
 
 ## Status
 
+v1.2.6 makes toast files portable across operating systems and broadens the
+language. `rusk toast` now embeds the complete `.rk` import closure and defaults
+to every target; `rt`/`rusktime` run the host image or rebuild from that source,
+and `rt build --target windows` cross-builds a `.exe` from Linux. The release
+adds `args`, `fmt`, `csv`, `ini`, `glob`, and `html` under `ruskmods/`, plus
+`clock` and `env` under `rusklib/`. English spellings such as `fn`, `return`,
+`else`, `unless`, `until`, `var`, and `const` now work beside the original forms,
+and a plain statement may end with `!`.
+
 v1.2.5 fixes the native Windows installer script and the `simple` GUI event
 loop. v1.2.4 adds the shell-backed `rusklib/database` library and fixes library
 lookup for installed compilers. v1.2.3 completed the bundled library layout and added
@@ -60,6 +69,16 @@ using the REPL y/n` question. The whole submitted code is shown before the
 question and reopened after `y`. Windows
 packages ship [`assets/rusk-logo.svg`](assets/rusk-logo.svg); `rusk logo`
 prints that SVG on Windows and the ASCII wordmark elsewhere.
+
+This tree also makes `.tst` files portable across operating systems. `rusk toast`
+now embeds the complete `.rk` import closure beside the precompiled images, and
+defaults to every image the compiler can bake (AArch64, x86-64, and Windows
+x86-64). `rusktime`, installed as `rt` as well, runs a toast on the host: it uses
+a matching image when there is one and otherwise rebuilds from the embedded
+source. A toast made on Windows can therefore run on Linux by falling back to
+the source, and a toast made on Linux can run on Windows the same way. Native
+macOS execution still needs a Mach-O backend; `rt check` works there. The older
+images-only container is still read, and `--no-source` writes one again.
 
 v1.1.7 is a Windows-focused patch on v1.1.6. The experimental Windows x86-64
 target now parses the command line into `all arguments` and `argument N` (up to
@@ -109,8 +128,9 @@ file's content or chosen functions, and a line containing only `end` or `<e>`
 closes a file so chained sources do not run into each other.
 
 The compiler is a lexer, parser, import expander, type checker, ownership
-checker, target-selecting code generator, two machine-code backends, a toast
-container, and ELF or PE32+ writers, with **284 tests**. The end-to-end suite
+checker, target-selecting code generator, two machine-code backends, a portable toast
+container with a toast runtime, and ELF or PE32+ writers, with hundreds of
+tests. The end-to-end suite
 also runs against x86-64 under QEMU. It bakes **Linux executables for AArch64
 and x86-64**, **experimental Windows x86-64 executables**, and portable toast
 files, and the compiler itself runs on Linux or on Windows x86-64.
@@ -138,11 +158,14 @@ cargo run -- build examples/loop.rk      # write ./examples/loop
 cargo run -- build examples/hello.rk --target x86_64  # cross-bake
 cargo run -- check examples/numbers.rk   # bake without writing anything
 cargo run -- toast examples/hello.rk     # write a portable hello.tst
+cargo run --bin rt -- examples/hello.tst # run it with the toast runtime
 cargo run -- build examples/hello.rk --target windows  # write hello.exe (experimental)
 cargo bench                              # print codegen, size, and runtime gains
 ```
 
-Or install the `rusk` binary from `target/release/` somewhere on your `PATH`.
+Or install the `rusk`, `rt`, and `rusktime` binaries from `target/release/`
+somewhere on your `PATH`. `rt` and `rusktime` are the same runtime under two
+names; use the short one in daily work.
 
 The curl-friendly installer, `toastset`, fetches a prebuilt release. Running it
 again upgrades an existing installation in place:
@@ -153,7 +176,7 @@ curl --proto '=https' --tlsv1.2 -sSf \
 ```
 
 ```console
-sh toastset --version 1.2.5
+sh toastset --version 1.2.6
 sh toastset --target aarch64-unknown-linux-musl
 sh toastset --bin-dir "$HOME/.local/bin"
 ```
@@ -187,39 +210,57 @@ opens at login? [y/N]` and creates `Rusk.lnk` in your personal Startup folder
 only after `y`. Answering `n`, passing `--no-startup`, or setting
 `TOASTSET_NO_STARTUP=1` skips the question. `--uninstall` removes the shortcut.
 Pass `--no-modify-path` (or `TOASTSET_NO_MODIFY_PATH=1`) to leave `PATH` alone,
-`--version 1.2.5` to pin a release, or `--bin-dir` to choose the directory.
+`--version 1.2.6` to pin a release, or `--bin-dir` to choose the directory.
 `curl.exe` and `tar.exe` ship with Windows 10 version 1803 and newer. Set
 `TOASTSET_POSIX_FORCE=1` only if you deliberately want the older POSIX-shell
 install path from Git Bash.
 
-Each release archive also includes the installer scripts and the full
-[`ruskmods/`](ruskmods/), [`rusklib/`](rusklib/), and [`fastlib/`](fastlib/)
-source trees, so the bundled libraries are there whether you download an
-archive or browse GitHub `main`. The wheat terminal UI library lives at
-`rusklib/wheat/` in both places.
+Each release archive includes the `rusk`, `rt`, and `rusktime` binaries, the
+installer scripts, and the full [`ruskmods/`](ruskmods/),
+[`rusklib/`](rusklib/), and [`fastlib/`](fastlib/) source trees, so the bundled
+libraries are there whether you download an archive or browse GitHub `main`.
+`toastset` puts the runtime beside the compiler in the same bin directory. The
+wheat terminal UI library lives at `rusklib/wheat/` in both places.
 
 ## Toast files and experimental Windows output
 
 `rusk toast` bakes a program once and stores the finished images in a `.tst`
-container, called a **toast file**. It is not source and not a linker: it holds
-the machine code, read-only data, zeroed-data size, and Windows import names
-for each target. A toast defaults to both Linux architectures:
+container, called a **toast file**. It can also carry the complete source
+closure that produced those images. A default toast holds every image the
+compiler can bake and embeds the source, so it can move between machines:
 
 ```console
 $ rusk toast hello.rk
-toasted hello.rk -> hello.tst (34.2 KB, aarch64, x86_64, 0 dependencies)
+toasted hello.rk -> hello.tst (80.9 KB, aarch64, x86_64, windows-x86_64, 0 dependencies)
 $ rusk check hello.tst
-hello.tst is an intact toast (aarch64, x86_64, source hello.rk, built with rusk 1.2.1)
-  aarch64: 6.8 KB code, 355 B data, 1088.2 KB zeroed
-  x86_64: 25.8 KB code, 355 B data, 1088.2 KB zeroed
-$ rusk run hello.tst             # runs the host image
-$ rusk build hello.tst -o hello  # wraps the host image back into a native executable
+hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.2.6)
+  aarch64: 6.7 KB code, 357 B data, 1088.2 KB zeroed
+  x86_64: 33.5 KB code, 357 B data, 1088.2 KB zeroed
+  windows-x86_64: 39.2 KB code, 425 B data, 1088.2 KB zeroed
+  source: 1 file(s) embedded, root hello.rk
+$ rt hello.tst                   # runs the host image
+$ rusk run hello.tst             # the compiler also runs the host image
+$ rusk build hello.tst -o hello  # wraps the host image into a native executable
 ```
 
-Use `--target aarch64`, `--target x86_64`, `--target windows`, or repeat
-`--target` to choose the images. `--target all` means both Linux targets. A
-`.tst` is ordinary data, not an executable, and its FNV-1a checksum catches
-truncation and accidental damage; it is an integrity check, not a signature.
+Run `.tst` files with `rt` (or `rusktime`). The runtime prefers a precompiled
+image for the current OS. If the toast has no matching image, it writes the
+embedded source to a private temporary directory, bakes it for the host, and
+runs that. A Windows-made toast with only a Windows image therefore runs on
+Linux, and a Linux-made toast with only Linux images runs on Windows, as long
+as the source was embedded. `rt build` writes a native executable the same
+way, and `rt check` verifies the container without executing it. Add
+`rt build --target windows` to write a Windows `.exe` even from a Linux host;
+it uses the Windows image when present and otherwise rebuilds the embedded
+source for Windows. Native macOS execution needs a Mach-O backend that is not
+built yet; `rt check` still works there.
+
+Use `--target aarch64`, `--target x86_64`, `--target windows`, repeat
+`--target`, or `--target all` to choose the images. `--no-source` leaves the
+source out and writes the older images-only container; it cannot fall back on
+a host with no matching image. A `.tst` is ordinary data, not an executable,
+and its FNV-1a checksum catches truncation and accidental damage; it is an
+integrity check, not a signature.
 
 The experimental Windows target writes a PE32+ `.exe` with imports from
 `kernel32.dll`:
@@ -240,20 +281,26 @@ image is fixed-base with no base relocations. Treat it as an experimental way
 to run small console programs, not as a second supported platform yet.
 
 The toast layout is documented in [docs/SPEC.md](docs/SPEC.md): magic
-`RTOAST1\n`, version 1, per-image records, and the trailing checksum.
+`RTOAST1\n`, version 1 for images-only files, version 2 for files with an
+embedded `RUSKSRC` bundle, per-image records, and the trailing checksum.
 
 ## A taste of the language
 
 ```rusk
-# variables
+# variables; `var` and `const` are accepted spellings
 let temperature be 180
 set temperature to temperature + 5
+const target be 180
 
-# English comparisons
+# English comparisons and aliases
 if temperature is more than 150:
     say "Too hot. The crust will burn."
 otherwise:
     say "Just right."
+unless temperature is target:
+    say "not at the target yet"
+else:
+    say "at the target"
 
 # loops
 repeat 3 times:
@@ -262,6 +309,9 @@ repeat 3 times:
 while temperature is more than 150:
     say "cooling..."
     set temperature to temperature - 20
+
+until temperature is 100:
+    set temperature to temperature - 10
 
 for each slice from 1 to 3:
     say slice
@@ -450,11 +500,13 @@ A bare module name is resolved next to the importing file, then in `ruskmods/`,
 
 The checkout ships Rusk libraries under `ruskmods/`: focused generic modules
 (`math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`,
-`path`, `shutils`, `text`, `bytes`, `maps`, `result`, `semver`, `manifest`,
-`lock`, `archive`, `fs`, `sha`, `gzip`) and the `installwork/` and `npmwork/`
-installer frameworks. The `rusklib/` folder adds system/IO helpers (`http`,
-`cache`, `database`, `fs_fast`, `platform`, `term`, `bench`), higher-level file helpers, the
-`wheat` terminal UI library, and a bundle that imports everything. The root-level
+`path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `bytes`,
+`maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip`)
+and the
+`installwork/` and `npmwork/` installer frameworks. The `rusklib/` folder adds
+system/IO helpers (`http`, `cache`, `database`, `fs_fast`, `platform`, `term`,
+`bench`, `clock`, `env`), higher-level file helpers, the `wheat` terminal UI
+library, and a bundle that imports everything. The root-level
 [`wheat/`](wheat/) folder is a signpost to [`rusklib/wheat/`](rusklib/wheat/).
 `fastlib/` holds libraries built on language primaries, starting with the
 `simple` GUI:
@@ -470,6 +522,9 @@ say http_cache_key with "https://example.com"
 say db_available
 say date_format_iso with 2026 and 11 and 12
 say files_exists with "notes.txt"
+say fmt_pair with "Name" and "Rusk"
+say csv_encode_row with ["name", "age"]
+say env_or with "EDITOR" and "vi"
 say wheat_box_around with "hello" and 0 and "rounded"
 ```
 
@@ -490,6 +545,9 @@ Functions name a piece of work and can hand a value back:
 ```rusk
 to double with n as a number:
     give back n * 2
+
+fn triple with n as a number:
+    return n * 3
 
 to greet with who as text:
     say "Hello,"
@@ -513,7 +571,10 @@ say factorial with 5      # 120
 Parameters declare their kind (`a number`, `text`, `a truth value`). What a
 function gives back is **inferred** from its `give back` lines, including
 through recursion. A function with no `give back` gives nothing back and
-cannot be used as a value.
+cannot be used as a value. `function`, `func`, `fun`, `fn`, and `define` can
+start a named function in place of `to`, and `return` can end it in place of
+`give back`. A plain statement may end with an optional `!`, so
+`say "Bold."!` is the same as `say "Bold."`.
 
 Functions can also be values, and a function value can remember the world where
 it was made:

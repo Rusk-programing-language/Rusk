@@ -1,6 +1,6 @@
 [package]
 name = "rusk"
-version = "1.2.5"
+version = "1.2.6"
 edition = "2021"
 description = "Rusk — an English-like language that bakes ahead of time"
 license = "MIT"
@@ -8,6 +8,14 @@ license = "MIT"
 [[bin]]
 name = "rusk"
 path = "src/main.rs"
+
+[[bin]]
+name = "rt"
+path = "src/bin/rt.rs"
+
+[[bin]]
+name = "rusktime"
+path = "src/bin/rusktime.rs"
 
 [[bench]]
 name = "compiler"

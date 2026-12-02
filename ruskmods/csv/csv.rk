@@ -1,0 +1,77 @@
+# csv.rk — comma-separated text values written in Rusk.
+#
+# Import it with `import "csv"`. Every public name starts with `csv_`. A row is
+# a list of text and a table is a list of rows. Encoding quotes a field only
+# when it contains a comma, a double quote, a carriage return, or a newline;
+# embedded double quotes become two double quotes. Decoding handles the same
+# quoting rules, including commas and newlines inside a quoted field.
+
+import "text"
+
+# Encode one field for a comma-separated row.
+to csv_encode_field with value as view of text:
+    let needs_quotes be false
+    if text_contains with value and ",":
+        set needs_quotes to true
+    if text_contains with value and "\"":
+        set needs_quotes to true
+    if text_contains with value and "\n":
+        set needs_quotes to true
+    if text_contains with value and "\r":
+        set needs_quotes to true
+    if not needs_quotes:
+        give back copy of value
+    let escaped be text_replace with value and "\"" and "\"\""
+    give back "\"" + escaped + "\""
+
+# Encode a list of fields as one comma-separated line.
+to csv_encode_row with fields as view of a list of text:
+    let pieces be an empty list of text
+    for each value in fields:
+        add (csv_encode_field with value) to pieces
+    give back text_join with pieces and ","
+
+# Encode a table as lines of comma-separated text.
+to csv_encode with rows as view of a list of lists of text:
+    let lines be an empty list of text
+    for each row in rows:
+        add (csv_encode_row with row) to lines
+    give back text_join with lines and "\n"
+
+# Decode one comma-separated line. Quotes may contain commas and doubled
+# quotes. An empty line is one empty field.
+to csv_decode_row with line as view of text:
+    let fields be an empty list of text
+    let field be ""
+    let quoted be false
+    let i be 1
+    let n be length of line
+    while i is at most n:
+        let ch be letter i of line
+        if quoted:
+            if ch is "\"":
+                if i is less than n and (letter (i + 1) of line) is "\"":
+                    set field to field + "\""
+                    set i to i + 1
+                otherwise:
+                    set quoted to false
+            otherwise:
+                set field to field + ch
+        otherwise:
+            if ch is "\"" and field is "":
+                set quoted to true
+            otherwise if ch is ",":
+                add field to fields
+                set field to ""
+            otherwise:
+                set field to field + ch
+        set i to i + 1
+    add field to fields
+    give back fields
+
+# Decode several lines into a table.
+to csv_decode with text_value as view of text:
+    let rows be an empty list of lists of text
+    for each line in (text_lines with text_value):
+        add (csv_decode_row with line) to rows
+    give back rows

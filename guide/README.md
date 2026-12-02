@@ -13,9 +13,13 @@ compiler optimizations. v1.2.3 completes the bundled module layout, adds the
 `npmwork` framework, and makes bundled imports work from outside the checkout.
 v1.2.4 adds the shell-backed `rusklib/database` library and fixes library lookup
 for installed compilers. v1.2.5 fixes the Windows installer script and the
-`simple` GUI event loop.
+`simple` GUI event loop. v1.2.6 makes toasts portable across operating systems,
+adds the `rt` runtime and cross-target `rt build`, and ships the `args`, `fmt`,
+`csv`, `ini`, `glob`, `html`, `clock`, and `env` modules. It also accepts
+English aliases such as `fn`, `return`, `else`, `unless`, `until`, `var`, and
+`const`, plus an optional trailing `!`.
 
-This guide is for v1.2.5. For the exact language rules, see
+This guide is for v1.2.6. For the exact language rules, see
 [`docs/SPEC.md`](../docs/SPEC.md). For a quick overview, see the
 [`README`](../README.md).
 
@@ -140,7 +144,7 @@ Check the version:
 
 ```console
 $ rusk version
-rusk 1.2.5 — code, baked ahead of time
+rusk 1.2.6 — code, baked ahead of time
 ```
 
 ## 3. Your first program
@@ -193,6 +197,10 @@ rusk run   [--target <arch>] <file.rk|file.tst> [args...]
                                   bake (or open a toast) and run it, passing arguments on
 rusk check <file.rk|file.tst> [--target <arch>]
                                   bake without writing an executable, or verify a toast
+rt <file.tst|file.rk> [args...]    run a toast on this host (also `rusktime`)
+rt build <file.tst|file.rk> [-o <out>] [--target <arch>]
+                                  write a native executable, optionally cross-targeted
+rt check <file.tst>               verify a toast and describe its images
 rusk version
 rusk logo                         print the platform logo (SVG on Windows)
 rusk help
@@ -210,6 +218,11 @@ Notes:
   output. Without it, the compiler chooses its own architecture; Windows is
   never automatic. `arm64`, `x86-64`, `amd64`, `win64`, and `pe` are accepted
   aliases.
+- For `rusk toast`, no `--target` means all supported images. `--target all`
+  also means all supported images, and `--no-source` writes an images-only
+  toast.
+- `rt` is the toast runtime. It runs a matching image when one exists and
+  rebuilds from the embedded source on a host with no matching image.
 - A failed bake writes no output file.
 
 Example with arguments:
@@ -252,29 +265,46 @@ user-mode emulator such as `qemu-x86_64`.
 `rusk toast` bakes a program once and writes a `.tst` **toast file** instead of
 an executable. A toast is a whole-program container: it holds the finished
 machine code, read-only data, the size of the zeroed data area, and any Windows
-import names for each target image. It is not source and it is not a linker; it
-cannot be combined with other code.
+import names for each target image. It can also hold every `.rk` source file
+that produced those images, so another machine can rebuild it.
 
 ```console
 $ rusk toast hello.rk
-toasted hello.rk -> hello.tst (34.2 KB, aarch64, x86_64, 0 dependencies)
+toasted hello.rk -> hello.tst (80.9 KB, aarch64, x86_64, windows-x86_64, 0 dependencies)
 $ rusk check hello.tst
-hello.tst is an intact toast (aarch64, x86_64, source hello.rk, built with rusk 1.2.1)
-  aarch64: 6.8 KB code, 355 B data, 1088.2 KB zeroed
-  x86_64: 25.8 KB code, 355 B data, 1088.2 KB zeroed
-$ rusk run hello.tst              # runs the host image
+hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.2.6)
+  aarch64: 6.7 KB code, 357 B data, 1088.2 KB zeroed
+  x86_64: 33.5 KB code, 357 B data, 1088.2 KB zeroed
+  windows-x86_64: 39.2 KB code, 425 B data, 1088.2 KB zeroed
+  source: 1 file(s) embedded, root hello.rk
+$ rt hello.tst                    # runs the host image
+$ rusk run hello.tst              # the compiler can run the host image too
 $ rusk build hello.tst -o hello   # wraps the host image into a native executable
 ```
 
-A toast defaults to both Linux architectures. Choose images with repeated or
-comma-separated `--target` flags (`--target aarch64,x86_64`), and remember that
-`--target all` means both Linux targets, not every target Rusk knows. A toast
-holds at most one image per target and at most eight images total.
+A toast defaults to every image Rusk can bake. Choose images with repeated or
+comma-separated `--target` flags (`--target aarch64,x86_64`); `--target all` has
+the same meaning as the default. Add `--no-source` to write the older
+images-only file. A toast holds at most one image per target and at most eight
+images total.
 
-`rusk run`, `rusk build`, and `rusk check` accept a `.tst` anywhere they accept
-a `.rk`. A single-image toast is built for its own target when the host target
-is absent, so `rusk build hello-win.tst` can produce a `.exe` on Linux. To move
-one image out of a multi-image toast, pass its `--target`.
+`rt` (or its long name `rusktime`) is the toast runtime. It prefers a
+precompiled image for the current OS. When there is no matching image but the
+toast has embedded source, it writes that source to a private temporary
+directory, bakes it for the host, and runs the result. In practice, make a
+toast on Windows and run it on Linux, or make one on Linux and run it on
+Windows; the same `rt` command works both ways. `rt build` writes a native
+executable using the same choice, and `rt check` verifies a container without
+running it. Pass `--target windows` to `rt build` to emit a Windows `.exe` from
+a Linux host; a matching Windows image is wrapped directly, while a toast with
+only Linux images is rebuilt from the embedded source for Windows. Native macOS
+execution needs a Mach-O backend that is not built yet; `rt check` and source
+inspection still work there.
+
+`rusk run`, `rusk build`, and `rusk check` also accept a `.tst` anywhere they
+accept a `.rk`. A single-image toast is built for its own target when the host
+target is absent, so `rusk build hello-win.tst` can produce a `.exe` on Linux.
+To move one image out of a multi-image toast, pass its `--target`.
 
 The trailing FNV-1a checksum catches truncation and accidental corruption. It is
 an integrity check, not a signature; it does not prove who built the file. The
@@ -356,7 +386,17 @@ say batch_size * 2          # 24
 # set batch_size to 13      # compile error: it's a constant
 ```
 
-`variable` is a synonym for `let`. A name cannot change its kind later.
+`variable` and `var` are synonyms for `let`; `const` is a synonym for
+`constant`. A name cannot change its kind later.
+
+A plain statement may end with an optional `!`:
+
+```rusk
+say "Bold."!
+let answer be 42!
+```
+
+The mark is only a terminator. Logical negation is still `not`.
 
 ### Arithmetic and comparisons
 
@@ -400,6 +440,14 @@ otherwise:
     say "Just right."
 ```
 
+`else` is another spelling of `otherwise`, and `else if` chains the same way.
+`unless` is `if not` in one word:
+
+```rusk
+unless name is "":
+    say "Hello, " + name
+```
+
 ### Loops
 
 ```rusk
@@ -408,6 +456,10 @@ repeat 3 times:
 
 let n be 0
 while n is less than 3:
+    say n
+    set n to n + 1
+
+until n is 6:
     say n
     set n to n + 1
 
@@ -439,10 +491,15 @@ runtime error.
 ### Functions
 
 Parameters declare their kind. The return kind is inferred from `give back`.
+`function`, `func`, `fun`, `fn`, and `define` can start a named function in
+place of `to`, and `return` can end it in place of `give back`.
 
 ```rusk
 to double with n as a number:
     give back n * 2
+
+fn triple with n as a number:
+    return n * 3
 
 to greet with who as text:
     say "Hello,"
@@ -1020,11 +1077,12 @@ say double with 21        # 42
 
 The checkout also ships libraries written in Rusk. `ruskmods/` holds generic
 modules (`math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`,
-`os`, `path`, `shutils`, `text`, `bytes`, `maps`, `result`, `semver`, `manifest`,
-`lock`, `archive`, `fs`, `sha`, `gzip`) and the `installwork/` and `npmwork/`
-installer frameworks. `rusklib/` adds system/IO modules (`http`, `cache`,
-`database`, `fs_fast`, `platform`, `term`, `bench`), file helpers, the `wheat/` terminal UI
-library, and one bundle. `fastlib/` adds libraries whose bottom layer is a
+`os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`,
+`bytes`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`,
+`gzip`) and the
+`installwork/` and `npmwork/` installer frameworks. `rusklib/` adds system/IO
+modules (`http`, `cache`, `database`, `fs_fast`, `platform`, `term`, `bench`,
+`clock`, `env`), file helpers, the `wheat/` terminal UI library, and one bundle. `fastlib/` adds libraries whose bottom layer is a
 language primary, starting with the `simple/` GUI:
 
 ```rusk
@@ -1042,6 +1100,9 @@ say semver_valid with "1.2.3"
 say http_cache_key with "https://example.com"
 say db_available
 say files_exists with "notes.txt"
+say fmt_pair with "Name" and "Rusk"
+say csv_encode_row with ["name", "age"]
+say env_or with "EDITOR" and "vi"
 say wheat_box_around with "hello" and 0 and "rounded"
 ```
 
@@ -1057,6 +1118,11 @@ import "rusklib/http"
 import "rusklib/cache"
 import "rusklib/database"
 import "rusklib/term"
+import "args"
+import "fmt"
+import "csv"
+import "rusklib/clock"
+import "rusklib/env"
 import "rusklib/rusklib"
 ```
 
@@ -1417,15 +1483,15 @@ not a full npm metadata index.
 
 ## 14. What ships with Rusk
 
-Everything in this section is present in the v1.2.5 tree. The helper libraries
+Everything in this section is present in the v1.2.6 tree. The helper libraries
 are ordinary Rusk source, not compiler magic, so you can read or copy them.
 
 | Path | What it is |
 |---|---|
-| `ruskmods/` | generic modules: `math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`, `path`, `shutils`, `text`, `bytes`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip` |
+| `ruskmods/` | generic modules: `math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `bytes`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip` |
 | `ruskmods/installwork/` | Rusk package registry, version requirements, resolver, archives, install prefix, and CLI |
 | `ruskmods/npmwork/` | npm/JS/TS framework: manifest, registry, resolver, installer, lock, global, project, and CLI |
-| `rusklib/http/`, `cache/`, `database/`, `fs_fast/`, `platform/`, `term/`, `bench/` | system/IO helpers that shell out or read the environment |
+| `rusklib/http/`, `cache/`, `database/`, `fs_fast/`, `platform/`, `term/`, `bench/`, `clock/`, `env/` | system/IO helpers that shell out or read the environment |
 | `rusklib/files/files.rk` | canonical file and directory helpers; `rusklib/files.rk` forwards to it |
 | `rusklib/rusklib.rk` | one import that pulls in the whole helper bundle |
 | `rusklib/wheat/` | **wheat**, the terminal UI library: widths, colours, styles, boxes, tables, progress bars, panels, layout, and themes |

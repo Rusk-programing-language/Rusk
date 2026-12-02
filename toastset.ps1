@@ -69,7 +69,7 @@ OPTIONS:
   --version VERSION   install a specific release (for example 1.2.1)
   --target TARGET     install a specific target (default: x86_64-pc-windows-msvc)
   --home DIR          toolchain home (default: %LOCALAPPDATA%\Rusk)
-  --bin-dir DIR       install rusk.exe and bundled libraries into DIR
+  --bin-dir DIR       install rusk.exe, rt.exe, rusktime.exe, and libraries
   --no-verify         skip SHA-256 verification
   --no-modify-path    do not change the Windows user PATH
   --no-startup        do not ask about the Windows Startup shortcut
@@ -165,6 +165,10 @@ function Remove-StartupShortcut {
 if ($Uninstall) {
     Remove-StartupShortcut
     if (Test-Path -LiteralPath $Exe) { Remove-Item -LiteralPath $Exe -Force }
+    foreach ($runtime in 'rt.exe', 'rusktime.exe') {
+        $runtimePath = Join-Path $BinDir $runtime
+        if (Test-Path -LiteralPath $runtimePath) { Remove-Item -LiteralPath $runtimePath -Force }
+    }
     if (Test-Path -LiteralPath $VersionFile) { Remove-Item -LiteralPath $VersionFile -Force }
     foreach ($library in 'ruskmods', 'rusklib', 'fastlib') {
         $libraryPath = Join-Path $BinDir $library
@@ -226,6 +230,11 @@ New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 if ($LASTEXITCODE -ne 0) { Stop-Install "I couldn't unpack $Asset" }
 Remove-Item -LiteralPath $Tarball -Force
 if (-not (Test-Path -LiteralPath $Exe)) { Stop-Install "the archive didn't contain rusk.exe" }
+foreach ($runtime in 'rt.exe', 'rusktime.exe') {
+    if (-not (Test-Path -LiteralPath (Join-Path $BinDir $runtime))) {
+        Stop-Install "the archive didn't contain $runtime"
+    }
+}
 Set-Content -LiteralPath $VersionFile -Value $Version -NoNewline:$false
 
 if (-not $NoModifyPath) {

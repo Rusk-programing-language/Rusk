@@ -30,6 +30,7 @@ pub mod ownership;
 pub mod parser;
 pub mod pe;
 pub mod repl;
+pub mod runtime;
 pub mod toast;
 pub mod tui;
 pub mod types;
@@ -123,9 +124,49 @@ pub fn bake_file_with_target(input: &Path, output: &Path, target: Target) -> Res
     Ok(bytes.len())
 }
 
-/// Compile one source file into a toast for each requested target. Duplicate
-/// targets are ignored, so `--target x86_64 --target x86_64` is harmless.
+/// Compile one source file into a portable toast for each requested target.
+/// Duplicate targets are ignored, so `--target x86_64 --target x86_64` is
+/// harmless. The complete import closure is embedded so another machine can
+/// rebuild the program even when it has no matching precompiled image.
 pub fn toast_path(input: &Path, targets: &[Target]) -> Result<toast::Toast, String> {
+    if targets.is_empty() {
+        return Err("I need at least one target for a toast".to_string());
+    }
+    let (program, sources) = imports::expand_file_with_sources(input)?;
+    let mut images = Vec::with_capacity(targets.len());
+    for &target in targets {
+        if images
+            .iter()
+            .any(|image: &toast::Image| image.target == target)
+        {
+            continue;
+        }
+        let baked = codegen::compile_for(&program, target)
+            .map_err(|e| format!("in {}: {e}", input.display()))?;
+        images.push(toast::Image {
+            target,
+            text: baked.text,
+            rodata: baked.rodata,
+            bss: baked.bss,
+            imports: baked.imports,
+        });
+    }
+    let source = input
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| input.display().to_string());
+    Ok(toast::Toast::with_sources(
+        &source,
+        env!("CARGO_PKG_VERSION"),
+        images,
+        sources,
+    ))
+}
+
+/// Like [`toast_path`], but leave the source out. This keeps small, single-use
+/// toasts compatible with the pre-v1.2.6 container when source portability is
+/// not wanted.
+pub fn toast_path_without_source(input: &Path, targets: &[Target]) -> Result<toast::Toast, String> {
     if targets.is_empty() {
         return Err("I need at least one target for a toast".to_string());
     }

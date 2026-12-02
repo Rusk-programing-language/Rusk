@@ -216,7 +216,7 @@ fn check_reports_the_selected_target() {
 }
 
 #[test]
-fn toast_defaults_to_both_linux_targets() {
+fn toast_defaults_to_all_supported_targets() {
     let dir = std::env::temp_dir().join(format!("rusk-cli-toast-default-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("hello.rk");
@@ -242,10 +242,19 @@ fn toast_defaults_to_both_linux_targets() {
     let _ = std::fs::remove_dir_all(&dir);
 
     assert!(out.status.success(), "{stdout}");
-    assert!(stdout.contains("aarch64, x86_64"), "{stdout}");
+    assert!(
+        stdout.contains("aarch64, x86_64, windows-x86_64"),
+        "{stdout}"
+    );
     assert!(check.status.success(), "{checked}");
-    assert!(checked.contains("aarch64, x86_64"), "{checked}");
+    assert!(
+        checked.contains("aarch64, x86_64, windows-x86_64"),
+        "{checked}"
+    );
+    assert!(checked.contains("source: 1 file(s) embedded"), "{checked}");
     assert_eq!(&bytes[..8], b"RTOAST1\n");
+    assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 2);
+    assert!(u32::from_le_bytes(bytes[20..24].try_into().unwrap()) > 0);
 }
 
 #[cfg(unix)]
@@ -535,11 +544,21 @@ fn toastset_has_a_native_windows_installer() {
     assert!(native.contains("Join-Path $env:LOCALAPPDATA 'Rusk'"));
     assert!(native.contains("curl.exe -fsSL"));
     assert!(native.contains("tar.exe -xzf"));
+    assert!(native.contains("'rt.exe', 'rusktime.exe'"));
+    assert!(native.contains("the archive didn't contain $runtime"));
+    assert!(shell.contains("for binary in rusk rt rusktime; do"));
     assert!(native.contains("--no-startup"));
     assert!(native.contains("Add Rusk to the Windows Startup folder so the prompt opens at login?"));
     assert!(native.contains("Rusk.lnk"));
     assert!(native.contains("& $Exe version"));
     let release = include_str!("../.github/workflows/release.yml");
+    assert!(release.contains("cp \"target/${{ matrix.target }}/release/rt\" \"dist/${name}/rt\""));
+    assert!(release
+        .contains("cp \"target/${{ matrix.target }}/release/rusktime\" \"dist/${name}/rusktime\""));
+    assert!(release.contains(
+        "Copy-Item \"target/x86_64-pc-windows-msvc/release/rt.exe\" \"dist/$name/rt.exe\""
+    ));
+    assert!(release.contains("Copy-Item \"target/x86_64-pc-windows-msvc/release/rusktime.exe\" \"dist/$name/rusktime.exe\""));
     assert!(release.contains("cp toastset \"dist/${name}/toastset\""));
     assert!(release.contains("cp toastset.ps1 \"dist/${name}/toastset.ps1\""));
     assert!(release.contains("Copy-Item \"toastset.ps1\" \"dist/$name/toastset.ps1\""));
@@ -772,6 +791,22 @@ fn every_new_module_file_checks() {
         "ruskmods/gzip.rk",
         "ruskmods/text/text.rk",
         "ruskmods/text.rk",
+        "ruskmods/args/args.rk",
+        "ruskmods/args.rk",
+        "ruskmods/fmt/fmt.rk",
+        "ruskmods/fmt.rk",
+        "ruskmods/csv/csv.rk",
+        "ruskmods/csv.rk",
+        "ruskmods/ini/ini.rk",
+        "ruskmods/ini.rk",
+        "ruskmods/glob/glob.rk",
+        "ruskmods/glob.rk",
+        "ruskmods/html/html.rk",
+        "ruskmods/html.rk",
+        "rusklib/clock/clock.rk",
+        "rusklib/clock.rk",
+        "rusklib/env/env.rk",
+        "rusklib/env.rk",
         "ruskmods/toml/toml.rk",
         "ruskmods/installwork/semver.rk",
         "ruskmods/installwork/manifest.rk",
@@ -836,6 +871,14 @@ fn the_guide_new_imports_check_from_outside_the_checkout() {
             "import \"rusklib/cache\"\n",
             "import \"rusklib/database\"\n",
             "import \"rusklib/term\"\n",
+            "import \"args\"\n",
+            "import \"fmt\"\n",
+            "import \"csv\"\n",
+            "import \"ini\"\n",
+            "import \"glob\"\n",
+            "import \"html\"\n",
+            "import \"rusklib/clock\"\n",
+            "import \"rusklib/env\"\n",
             "import \"rusklib/rusklib\"\n",
             "say \"ok\"\n",
         ),
@@ -854,4 +897,194 @@ fn the_guide_new_imports_check_from_outside_the_checkout() {
 
     assert!(out.status.success(), "{stdout}{stderr}");
     assert!(stdout.contains("looks good"), "{stdout}{stderr}");
+}
+
+fn rt() -> &'static str {
+    env!("CARGO_BIN_EXE_rt")
+}
+
+fn rusktime() -> &'static str {
+    env!("CARGO_BIN_EXE_rusktime")
+}
+
+#[test]
+fn rt_and_rusktime_are_both_installed() {
+    for binary in [rt(), rusktime()] {
+        let out = Command::new(binary)
+            .arg("version")
+            .output()
+            .expect("the runtime should start");
+        assert!(out.status.success());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("rusktime"), "{stdout}");
+    }
+}
+
+#[test]
+fn toast_can_keep_the_legacy_images_only_container() {
+    let dir = std::env::temp_dir().join(format!("rusk-cli-no-source-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("hello.rk");
+    let toast = dir.join("hello.tst");
+    std::fs::write(&file, "say \"hello\"\n").unwrap();
+
+    let out = Command::new(rusk())
+        .arg("toast")
+        .arg(&file)
+        .arg("-o")
+        .arg(&toast)
+        .arg("--no-source")
+        .output()
+        .expect("rusk should start");
+    let bytes = std::fs::read(&toast).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(out.status.success());
+    assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 1);
+    assert_eq!(u32::from_le_bytes(bytes[20..24].try_into().unwrap()), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn rt_runs_and_builds_a_toast_on_the_host() {
+    let dir = std::env::temp_dir().join(format!("rusk-cli-rt-run-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("hello.rk");
+    let toast = dir.join("hello.tst");
+    let built = dir.join("hello-from-rt");
+    std::fs::write(&file, "say \"toasted\"\nsay argument 1\n").unwrap();
+
+    let toast_out = Command::new(rusk())
+        .arg("toast")
+        .arg(&file)
+        .arg("-o")
+        .arg(&toast)
+        .output()
+        .expect("rusk should start");
+    let run_out = Command::new(rt())
+        .arg(&toast)
+        .arg("alpha")
+        .output()
+        .expect("rt should start");
+    let build_out = Command::new(rt())
+        .arg("build")
+        .arg(&toast)
+        .arg("-o")
+        .arg(&built)
+        .output()
+        .expect("rt should start");
+    let built_out = Command::new(&built)
+        .output()
+        .expect("built program should start");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(toast_out.status.success());
+    assert!(run_out.status.success());
+    assert_eq!(String::from_utf8_lossy(&run_out.stdout), "toasted\nalpha\n");
+    assert!(build_out.status.success());
+    assert!(built_out.status.success());
+    assert_eq!(String::from_utf8_lossy(&built_out.stdout), "toasted\n\n");
+}
+
+#[test]
+fn rt_check_describes_images_and_embedded_source() {
+    let dir = std::env::temp_dir().join(format!("rusk-cli-rt-check-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("hello.rk");
+    let toast = dir.join("hello.tst");
+    std::fs::write(&file, "say \"hello\"\n").unwrap();
+
+    let made = Command::new(rusk())
+        .arg("toast")
+        .arg(&file)
+        .arg("-o")
+        .arg(&toast)
+        .output()
+        .expect("rusk should start");
+    let checked = Command::new(rt())
+        .arg("check")
+        .arg(&toast)
+        .output()
+        .expect("rt should start");
+    let stdout = String::from_utf8_lossy(&checked.stdout);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(made.status.success());
+    assert!(checked.status.success(), "{stdout}");
+    assert!(stdout.contains("intact toast"), "{stdout}");
+    assert!(stdout.contains("windows-x86_64"), "{stdout}");
+    assert!(
+        stdout.contains("source: 1 file(s) embedded, root hello.rk"),
+        "{stdout}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn rt_rebuilds_a_windows_only_toast_from_embedded_source() {
+    let dir = std::env::temp_dir().join(format!("rusk-cli-rt-portable-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("hello.rk");
+    let toast = dir.join("windows.tst");
+    std::fs::write(&file, "say \"portable\"\nsay argument 1\n").unwrap();
+
+    let made = Command::new(rusk())
+        .arg("toast")
+        .arg(&file)
+        .arg("-o")
+        .arg(&toast)
+        .args(["--target", "windows"])
+        .output()
+        .expect("rusk should start");
+    let run_out = Command::new(rt())
+        .arg(&toast)
+        .arg("linux")
+        .output()
+        .expect("rt should start");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(made.status.success());
+    assert!(
+        run_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run_out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run_out.stdout),
+        "portable\nlinux\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn rt_build_can_target_windows() {
+    let dir = std::env::temp_dir().join(format!("rusk-cli-rt-win-build-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("hello.rk");
+    let toast = dir.join("hello.tst");
+    let exe = dir.join("hello.exe");
+    std::fs::write(&file, "say \"hello\"\n").unwrap();
+
+    let made = Command::new(rusk())
+        .arg("toast")
+        .arg(&file)
+        .arg("-o")
+        .arg(&toast)
+        .args(["--target", "x86_64"])
+        .output()
+        .expect("rusk should start");
+    let built = Command::new(rt())
+        .args(["build", "--target", "windows", "-o"])
+        .arg(&exe)
+        .arg(&toast)
+        .output()
+        .expect("rt should start");
+    let stdout = String::from_utf8_lossy(&built.stdout);
+    let bytes = std::fs::read(&exe).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(made.status.success());
+    assert!(built.status.success(), "{stdout}");
+    assert!(stdout.contains("from embedded source"), "{stdout}");
+    assert_eq!(&bytes[..2], b"MZ");
 }

@@ -1,0 +1,113 @@
+# ini.rk — a small INI reader and writer written in Rusk.
+#
+# Import it with `import "ini"`. Every public name starts with `ini_`. An entry
+# is `[section, key, value]`, and the parsed form is a list of entries. Lines
+# starting with `;` or `#` are comments. Keys before the first section use the
+# empty section name. Parsing trims whitespace around section names, keys, and
+# values; rendering writes `key = value` lines and re-emits a section header
+# whenever the section changes.
+
+import "text"
+
+# Parse INI text into a list of `[section, key, value]` entries.
+to ini_entries with source as a view of text:
+    let entries be an empty list of lists of text
+    let section be ""
+    for each line in (text_lines with source):
+        let row be text_trim with line
+        if row is "":
+            continue
+        if (letter 1 of row) is ";" or (letter 1 of row) is "#":
+            continue
+        let n be length of row
+        if (letter 1 of row) is "[" and (letter n of row) is "]":
+            if n is 2:
+                set section to ""
+            otherwise:
+                set section to text_trim with (part 2 to (n - 1) of row)
+            continue
+        let at be text_index_of with row and "="
+        if at is less than 1:
+            continue
+        let key be text_trim with (part 1 to (at - 1) of row)
+        let value be text_trim with (part (at + 1) to n of row)
+        if key is not "":
+            add [copy of section, key, value] to entries
+    give back entries
+
+# The value for `section` and `key`, or "" when it is absent.
+to ini_get with source as a view of text and section as a view of text and key as a view of text:
+    for each entry in (ini_entries with source):
+        if (item 1 of entry) is section and (item 2 of entry) is key:
+            give back copy of item 3 of entry
+    give back ""
+
+# True when `section` has `key`.
+to ini_has with source as a view of text and section as a view of text and key as a view of text:
+    for each entry in (ini_entries with source):
+        if (item 1 of entry) is section and (item 2 of entry) is key:
+            give back true
+    give back false
+
+# True when `values` already holds `value`.
+to ini_contains with values as a view of a list of text and value as a view of text:
+    for each item_text in values:
+        if item_text is value:
+            give back true
+    give back false
+
+# Section names in first-seen order, including "" for keys before a section.
+to ini_sections with source as a view of text:
+    let names be an empty list of text
+    for each entry in (ini_entries with source):
+        let section be copy of item 1 of entry
+        if not (ini_contains with names and section):
+            add section to names
+    give back names
+
+# Key names in `section`, in first-seen order.
+to ini_keys with source as a view of text and section as a view of text:
+    let names be an empty list of text
+    for each entry in (ini_entries with source):
+        if (item 1 of entry) is section:
+            let key be copy of item 2 of entry
+            if not (ini_contains with names and key):
+                add key to names
+    give back names
+
+# Render entries as INI text. Sections change in the order the entries appear.
+to ini_render with entries as a view of a list of lists of text:
+    let lines be an empty list of text
+    let current be ""
+    let first be true
+    for each entry in entries:
+        let section be copy of item 1 of entry
+        if section is not current:
+            if not first:
+                add "" to lines
+            if section is not "":
+                add "[" + section + "]" to lines
+            set current to section
+        add (item 2 of entry) + " = " + (item 3 of entry) to lines
+        set first to false
+    give back text_join with lines and "\n"
+
+# Replace `key` in `section`, or append it, and render the result.
+to ini_set with source as a view of text and section as a view of text and key as a view of text and value as a view of text:
+    let entries be ini_entries with source
+    let found be false
+    for each entry in entries:
+        if (item 1 of entry) is section and (item 2 of entry) is key:
+            set item 3 of entry to copy of value
+            set found to true
+    if not found:
+        add [copy of section, copy of key, copy of value] to entries
+    give back ini_render with entries
+
+# Remove `key` from `section` and render the result.
+to ini_remove with source as a view of text and section as a view of text and key as a view of text:
+    let kept be an empty list of lists of text
+    for each entry in (ini_entries with source):
+        if not ((item 1 of entry) is section and (item 2 of entry) is key):
+            add copy of entry to kept
+    give back ini_render with kept

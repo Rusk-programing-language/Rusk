@@ -10,6 +10,9 @@
 //! rusk run   [--target <arch>] <file.rk> [args...]
 //!                                   bake and run it, passing arguments on
 //! rusk check <file.rk>              bake without writing anything
+//! rt <file.tst> [args...]           run a portable toast on this host
+//! rt build <file.tst> [--target <arch>]
+//!                                   write a native executable, even for another OS
 //! rusk version
 //! rusk logo                        print the platform logo (SVG on Windows)
 //! ```
@@ -110,9 +113,13 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "toast" => {
-            let (input, output, targets) = parse_toast(&args[1..])?;
+            let (input, output, targets, no_source) = parse_toast(&args[1..])?;
             let out = output.unwrap_or_else(|| default_toast_output(&input));
-            let toast = rusk::toast_path(&input, &targets)?;
+            let toast = if no_source {
+                rusk::toast_path_without_source(&input, &targets)?
+            } else {
+                rusk::toast_path(&input, &targets)?
+            };
             let bytes = toast.write(&out)?;
             println!(
                 "toasted {} -> {} ({}, {}, 0 dependencies)",
@@ -172,12 +179,14 @@ USAGE
                                     REPL, :rdb [file.rk] does the same
   rusk build <file.rk|file.tst> [-o <out>] [--target <arch>]
                                     bake a native executable, or wrap a toast image
-  rusk toast <file.rk> [-o <out.tst>] [--target <arch>]...
+  rusk toast <file.rk> [-o <out.tst>] [--target <arch>]... [--no-source]
                                     bake a portable precompiled toast file
   rusk run   [--target <arch>] <file.rk|file.tst> [args...]
                                     bake (or open a toast) and run it, passing arguments on
   rusk check <file.rk|file.tst> [--target <arch>]
                                     bake without writing an executable, or verify a toast
+  rt <file.tst|file.rk> [args...]     run a toast on this host (also `rusktime`)
+  rt build <file> [--target <arch>]   write a native executable, optionally cross-targeted
   rusk version
   rusk logo                         print the platform logo (SVG on Windows)
   rusk help
@@ -185,8 +194,10 @@ USAGE
 Targets: aarch64 or x86_64 (default: the architecture running the compiler).
 The experimental x86-64 Windows target is spelled 'windows' and is not
 selected by default.
-A toast defaults to both Linux targets and can be limited with --target.
-`--target all` in a toast also selects both Linux targets.
+A toast defaults to all supported targets (aarch64, x86_64, windows) and embeds
+its source, so `rt` can rebuild it on a host with no matching image.
+`--target all` selects every supported target. `--no-source` keeps the old
+images-only toast.
 
 Rusk bakes straight to machine code in a static ELF file.
 No C, no assembler, no linker, no libc — just syscalls.
@@ -311,12 +322,13 @@ fn parse_targets(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, Target), 
 }
 
 /// `toast` accepts the usual `-o` and one or more `--target` options. With no
-/// target it stores both Linux architectures, which is the point of a portable
-/// precompiled file.
-fn parse_toast(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, Vec<Target>), String> {
+/// target it stores every image the compiler can bake and the source closure,
+/// so one file can move between operating systems.
+fn parse_toast(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, Vec<Target>, bool), String> {
     let mut input: Option<PathBuf> = None;
     let mut output: Option<PathBuf> = None;
     let mut targets: Vec<Target> = Vec::new();
+    let mut no_source = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -334,7 +346,7 @@ fn parse_toast(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, Vec<Target>
                 for part in name.split(',') {
                     let part = part.trim();
                     if part == "all" {
-                        for target in [Target::AArch64, Target::X86_64] {
+                        for target in Target::all() {
                             if !targets.contains(&target) {
                                 targets.push(target);
                             }
@@ -347,6 +359,10 @@ fn parse_toast(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, Vec<Target>
                     }
                 }
                 i += 2;
+            }
+            "--no-source" => {
+                no_source = true;
+                i += 1;
             }
             flag if flag.starts_with('-') => {
                 return Err(format!("I don't know the option '{flag}'"));
@@ -361,10 +377,10 @@ fn parse_toast(args: &[String]) -> Result<(PathBuf, Option<PathBuf>, Vec<Target>
         }
     }
     if targets.is_empty() {
-        targets = vec![Target::AArch64, Target::X86_64];
+        targets = Target::all().to_vec();
     }
     let input = input.ok_or_else(|| "I need a .rk file to toast".to_string())?;
-    Ok((input, output, targets))
+    Ok((input, output, targets, no_source))
 }
 
 fn build_toast(input: &Path, output: Option<PathBuf>, target: Target) -> Result<(), String> {
@@ -406,6 +422,15 @@ fn check_toast(input: &Path) -> Result<(), String> {
             size(image.rodata.len()),
             size_u64(image.bss)
         );
+    }
+    if let Some(bundle) = &toast.sources {
+        println!(
+            "  source: {} file(s) embedded, root {}",
+            bundle.len(),
+            bundle.root
+        );
+    } else {
+        println!("  source: none embedded");
     }
     Ok(())
 }

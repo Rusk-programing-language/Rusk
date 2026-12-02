@@ -1,0 +1,87 @@
+# args.rk — command-line helpers written in Rusk.
+#
+# Import it with `import "args"`. Every public name starts with `args_`, so the
+# module can share one namespace with the rest of the bundled library. Rusk
+# arguments are 1-based text values; an argument that is not there is "".
+# These helpers never print and never change the arguments.
+
+import "text"
+
+# How many arguments were passed, not counting the program name.
+to args_count:
+    give back number of arguments
+
+# Argument `n` as text, or "" when `n` is outside the list.
+to args_at with n as a number:
+    give back argument n
+
+# All arguments as a fresh list of text.
+to args_all:
+    give back all arguments
+
+# Is there an argument at position `n`?
+to args_has with n as a number:
+    if n is less than 1:
+        give back false
+    give back n is at most (args_count)
+
+# The first argument, or "" when there are none.
+to args_first:
+    give back args_at with 1
+
+# The last argument, or "" when there are none.
+to args_last:
+    let count be args_count
+    if count is less than 1:
+        give back ""
+    give back args_at with count
+
+# True when `value` looks like a flag: a dash followed by at least one letter.
+to args_is_flag with value as view of text:
+    let n be length of value
+    if n is less than 2:
+        give back false
+    if (letter 1 of value) is not "-":
+        give back false
+    give back true
+
+# True when any argument is exactly `flag`.
+to args_has_flag with flag as view of text:
+    let count be args_count
+    let i be 1
+    while i is at most count:
+        if (args_at with i) is flag:
+            give back true
+        set i to i + 1
+    give back false
+
+# The text after the first `flag`, or "" when the flag is absent or last.
+to args_value_after with flag as view of text:
+    let count be args_count
+    let i be 1
+    while i is at most count:
+        if (args_at with i) is flag:
+            if i is less than count:
+                give back args_at with (i + 1)
+            give back ""
+        set i to i + 1
+    give back ""
+
+# Argument `n` as a whole number, or -1 when it is missing or not decimal.
+to args_number_at with n as a number:
+    if not (args_has with n):
+        give back -1
+    let value be args_at with n
+    if value is "":
+        give back -1
+    give back text_to_number with value
+
+# Count the arguments that look like flags.
+to args_flag_count:
+    let total be 0
+    let i be 1
+    while i is at most (args_count):
+        if args_is_flag with (args_at with i):
+            set total to total + 1
+        set i to i + 1
+    give back total

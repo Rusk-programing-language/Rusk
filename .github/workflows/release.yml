@@ -87,6 +87,8 @@ jobs:
           name="rusk-v${version}-${{ matrix.target }}"
           mkdir -p "dist/${name}"
           cp "target/${{ matrix.target }}/release/rusk" "dist/${name}/rusk"
+          cp "target/${{ matrix.target }}/release/rt" "dist/${name}/rt"
+          cp "target/${{ matrix.target }}/release/rusktime" "dist/${name}/rusktime"
           cp toastset "dist/${name}/toastset"
           cp toastset.ps1 "dist/${name}/toastset.ps1"
           cp -R ruskmods "dist/${name}/ruskmods"
@@ -136,6 +138,8 @@ jobs:
           $name = "rusk-v$version-x86_64-pc-windows-msvc"
           New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
           Copy-Item "target/x86_64-pc-windows-msvc/release/rusk.exe" "dist/$name/rusk.exe"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/rt.exe" "dist/$name/rt.exe"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/rusktime.exe" "dist/$name/rusktime.exe"
           Copy-Item "toastset" "dist/$name/toastset"
           Copy-Item "toastset.ps1" "dist/$name/toastset.ps1"
           Copy-Item -Recurse "ruskmods" "dist/$name/ruskmods"

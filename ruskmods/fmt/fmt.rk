@@ -1,0 +1,70 @@
+# fmt.rk — small text-formatting helpers written in Rusk.
+#
+# Import it with `import "fmt"`. Every public name starts with `fmt_`. Rusk
+# strings are byte strings, so widths count bytes, not display cells. These
+# helpers never print; they give text and lists back to the caller.
+
+import "text"
+
+# Text padded on the right with spaces until it is `width` bytes long.
+to fmt_left with value as view of text and width as a number:
+    give back text_pad_right with value and " " and width
+
+# Text padded on the left with spaces until it is `width` bytes long.
+to fmt_right with value as view of text and width as a number:
+    give back text_pad_left with value and " " and width
+
+# Text centred in `width` bytes with spaces. The extra byte, when the gap is
+# odd, goes on the right.
+to fmt_center with value as view of text and width as a number:
+    let gap be width - (length of value)
+    if gap is less than 1:
+        give back copy of value
+    let left be gap / 2
+    let right be gap - left
+    give back (text_repeat with " " and left) + value + (text_repeat with " " and right)
+
+# A number padded on the left with spaces.
+to fmt_number with value as a number and width as a number:
+    give back text_pad_left with (text_from_number with value) and " " and width
+
+# A number padded on the left with zeroes.
+to fmt_zeroes with value as a number and width as a number:
+    give back text_pad_left with (text_from_number with value) and "0" and width
+
+# A label and a value as one line, for example `Name: Rusk`.
+to fmt_pair with label as view of text and value as view of text:
+    give back (copy of label) + ": " + value
+
+# Pieces joined by one space.
+to fmt_words with pieces as view of a list of text:
+    give back text_join with pieces and " "
+
+# Rows padded to the given widths and joined into lines. A missing width leaves
+# that cell at its natural size, so shorter width lists are allowed.
+to fmt_table with rows as view of a list of lists of text and widths as view of a list of numbers:
+    let out be an empty list of text
+    for each row in rows:
+        let cells be an empty list of text
+        let column be 1
+        for each cell in row:
+            if column is at most (length of widths):
+                add (text_pad_right with cell and " " and (item column of widths)) to cells
+            otherwise:
+                add cell to cells
+            set column to column + 1
+        add (text_join with cells and "  ") to out
+    give back out
+
+# A line of `=` characters `width` bytes long.
+to fmt_rule with width as a number:
+    give back text_repeat with "=" and width
+
+# A heading centred between `=` characters.
+to fmt_banner with title as view of text and width as a number:
+    let room be width - (length of title) - 2
+    if room is less than 0:
+        give back copy of title
+    let left be room / 2
+    let right be room - left
+    give back (text_repeat with "=" and left) + " " + title + " " + (text_repeat with "=" and right)

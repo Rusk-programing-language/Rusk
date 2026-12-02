@@ -89,6 +89,23 @@ impl Target {
         [Target::AArch64, Target::X86_64]
     }
 
+    /// Every target the current compiler can bake. A default toast carries all
+    /// of them so it can run on Linux and Windows without being rebuilt.
+    pub fn all() -> [Target; 3] {
+        [Target::AArch64, Target::X86_64, Target::WindowsX86_64]
+    }
+
+    /// The target `rusktime` should run on the machine it is installed on.
+    /// The compiler still defaults to Linux ELF output, but the runtime lives on
+    /// the host OS, so Windows hosts need the PE image instead.
+    pub fn runtime_host() -> Self {
+        if cfg!(windows) {
+            Target::WindowsX86_64
+        } else {
+            Self::host()
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Target::AArch64 => "aarch64",

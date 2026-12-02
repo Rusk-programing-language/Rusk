@@ -175,6 +175,11 @@ impl Parser {
     }
 
     fn end_of_line(&mut self) -> Result<(), String> {
+        // A trailing `!` is optional, the way a bold English sentence ends.
+        // Rusk has no `!` operator, so it is free to carry this meaning.
+        if self.peek() == &Tok::Bang {
+            self.bump();
+        }
         match self.peek() {
             Tok::Newline => {
                 self.bump();
@@ -189,6 +194,40 @@ impl Parser {
                 other.describe()
             )),
         }
+    }
+
+    /// The word that starts a named function definition, if this statement is
+    /// one. `function`, `func`, `fun`, and `fn` fall through to the anonymous
+    /// form when they are followed by `with` or a colon.
+    fn function_definition_word(&self) -> Option<&'static str> {
+        for word in ["to", "define"] {
+            if self.is_word(word) {
+                return Some(word);
+            }
+        }
+        for word in ["function", "func", "fun", "fn"] {
+            if self.is_word(word) {
+                return match self.peek_at(1) {
+                    Tok::Ident(next) if next != "with" => Some(word),
+                    _ => None,
+                };
+            }
+        }
+        None
+    }
+
+    /// The word that starts a mutable declaration, if this statement is one.
+    fn variable_word(&self) -> Option<&'static str> {
+        ["let", "var", "variable"]
+            .into_iter()
+            .find(|&word| self.is_word(word))
+    }
+
+    /// The word that starts a constant declaration, if this statement is one.
+    fn constant_word(&self) -> Option<&'static str> {
+        ["constant", "const"]
+            .into_iter()
+            .find(|&word| self.is_word(word))
     }
 
     fn import_stmt(&mut self) -> Result<Stmt, String> {
@@ -381,16 +420,16 @@ impl Parser {
             ));
         }
 
-        if self.is_word("to") {
+        if let Some(word) = self.function_definition_word() {
             self.bump();
-            let name = self.name("after 'to'")?;
+            let name = self.name(&format!("after '{word}'"))?;
             let params = if self.eat_word("with") {
                 self.param_list()?
             } else {
                 Vec::new()
             };
             self.need(Tok::Colon, "after the function header,")?;
-            let body = self.block("this 'to'")?;
+            let body = self.block("this function")?;
             return Ok(Stmt::FuncDef {
                 name,
                 params,
@@ -402,6 +441,13 @@ impl Parser {
         if self.is_word("give") {
             self.bump();
             self.need_word("back", "after 'give',")?;
+            let value = self.expr(true)?;
+            self.end_of_line()?;
+            return Ok(Stmt::GiveBack(value, line));
+        }
+
+        if self.is_word("return") {
+            self.bump();
             let value = self.expr(true)?;
             self.end_of_line()?;
             return Ok(Stmt::GiveBack(value, line));
@@ -600,12 +646,7 @@ impl Parser {
             return Ok(Stmt::Remove { index, name, line });
         }
 
-        if self.is_word("let") || self.is_word("variable") {
-            let word = if self.is_word("let") {
-                "let"
-            } else {
-                "variable"
-            };
+        if let Some(word) = self.variable_word() {
             self.bump();
             let name = self.name(&format!("after '{word}'"))?;
             self.need_word("be", &format!("after '{word} {name}',"))?;
@@ -620,10 +661,10 @@ impl Parser {
             return Ok(Stmt::Let { name, value, line });
         }
 
-        if self.is_word("constant") {
+        if let Some(word) = self.constant_word() {
             self.bump();
-            let name = self.name("after 'constant'")?;
-            self.need_word("be", &format!("after 'constant {name}',"))?;
+            let name = self.name(&format!("after '{word}'"))?;
+            self.need_word("be", &format!("after '{word} {name}',"))?;
             let value = if self.is_lambda_start() {
                 self.lambda_expr()?
             } else {
@@ -672,19 +713,25 @@ impl Parser {
             return Ok(Stmt::Set { name, value, line });
         }
 
-        if self.is_word("if") {
+        if self.is_word("if") || self.is_word("unless") {
+            let unless = self.is_word("unless");
             self.bump();
             let cond = self.expr(true)?;
+            let cond = if unless {
+                Expr::Unary(UnOp::Not, Box::new(cond))
+            } else {
+                cond
+            };
             self.need(Tok::Colon, "after the condition,")?;
-            let then = self.block("this 'if'")?;
-            let other = if self.eat_word("otherwise") {
-                // `otherwise if ...:` reads like the English it is, and is
-                // simply an `if` living in the else branch.
-                if self.is_word("if") {
+            let then = self.block("this condition")?;
+            let other = if self.eat_word("otherwise") || self.eat_word("else") {
+                // `otherwise if ...:` and `else if ...:` read like the English
+                // they are, and are simply an `if` living in the else branch.
+                if self.is_word("if") || self.is_word("unless") {
                     vec![self.stmt()?]
                 } else {
-                    self.need(Tok::Colon, "after 'otherwise',")?;
-                    self.block("this 'otherwise'")?
+                    self.need(Tok::Colon, "after 'otherwise' or 'else',")?;
+                    self.block("this otherwise")?
                 }
             } else {
                 Vec::new()
@@ -706,11 +753,17 @@ impl Parser {
             return Ok(Stmt::Repeat { count, body, line });
         }
 
-        if self.is_word("while") {
+        if self.is_word("while") || self.is_word("until") {
+            let until = self.is_word("until");
             self.bump();
             let cond = self.expr(true)?;
-            self.need(Tok::Colon, "after the 'while' condition,")?;
-            let body = self.block("this 'while'")?;
+            let cond = if until {
+                Expr::Unary(UnOp::Not, Box::new(cond))
+            } else {
+                cond
+            };
+            self.need(Tok::Colon, "after the loop condition,")?;
+            let body = self.block("this loop")?;
             return Ok(Stmt::While { cond, body, line });
         }
 
@@ -928,9 +981,9 @@ impl Parser {
 
     /// Does the current token start `a function with ...:` or `function ...:`?
     fn is_lambda_start(&self) -> bool {
-        self.is_word("function")
+        matches!(self.peek(), Tok::Ident(s) if is_function_word(s))
             || ((self.is_word("a") || self.is_word("an"))
-                && matches!(self.peek_at(1), Tok::Ident(s) if s == "function"))
+                && matches!(self.peek_at(1), Tok::Ident(s) if is_function_word(s)))
     }
 
     /// Parse a function value after `be`; the caller knows the `be` is there.
@@ -938,7 +991,14 @@ impl Parser {
         if !self.eat_word("a") {
             self.eat_word("an");
         }
-        self.need_word("function", "to start a function value,")?;
+        if !matches!(self.peek(), Tok::Ident(s) if is_function_word(s)) {
+            return Err(format!(
+                "line {}: to start a function value I expected 'function', 'func', 'fun', or 'fn', but found {}",
+                self.line(),
+                self.peek().describe()
+            ));
+        }
+        self.bump();
         let params = if self.eat_word("with") {
             self.param_list()?
         } else {
@@ -1464,6 +1524,10 @@ impl Parser {
     }
 }
 
+fn is_function_word(word: &str) -> bool {
+    matches!(word, "function" | "func" | "fun" | "fn")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1522,6 +1586,87 @@ mod tests {
             },
             other => panic!("unexpected: {other:?}"),
         }
+    }
+
+    #[test]
+    fn else_is_another_spelling_of_otherwise() {
+        let prog = p("if x:\n    say \"a\"\nelse:\n    say \"b\"\n");
+        match &prog.stmts[0] {
+            Stmt::If { other, .. } => assert_eq!(other.len(), 1),
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn else_if_is_a_nested_if() {
+        let src = "if x:\n    say \"a\"\nelse if y:\n    say \"b\"\n";
+        let prog = p(src);
+        match &prog.stmts[0] {
+            Stmt::If { other, .. } => match &other[0] {
+                Stmt::If { .. } => {}
+                other => panic!("expected a nested if, got {other:?}"),
+            },
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unless_negates_the_condition() {
+        let prog = p("unless x is 0:\n    say \"nonzero\"\n");
+        match &prog.stmts[0] {
+            Stmt::If { cond, .. } => match cond {
+                Expr::Unary(UnOp::Not, inner) => {
+                    assert!(matches!(**inner, Expr::Binary(BinOp::Eq, ..)));
+                }
+                other => panic!("expected 'not ...', got {other:?}"),
+            },
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn until_negates_the_loop_condition() {
+        let prog = p("until x is 0:\n    say x\n");
+        match &prog.stmts[0] {
+            Stmt::While { cond, .. } => match cond {
+                Expr::Unary(UnOp::Not, inner) => {
+                    assert!(matches!(**inner, Expr::Binary(BinOp::Eq, ..)));
+                }
+                other => panic!("expected 'not ...', got {other:?}"),
+            },
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn function_words_declare_named_functions() {
+        for word in ["function", "func", "fun", "fn", "define"] {
+            let src = format!("{word} add with a as a number:\n    return a + 1\n");
+            let prog = p(&src);
+            match &prog.stmts[0] {
+                Stmt::FuncDef { name, body, .. } => {
+                    assert_eq!(name, "add");
+                    assert!(matches!(body[0], Stmt::GiveBack(_, _)));
+                }
+                other => panic!("unexpected for {word}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn const_and_var_are_optional_spellings() {
+        let prog = p("var count be 0\nconst answer be 42\n");
+        assert!(matches!(prog.stmts[0], Stmt::Let { .. }));
+        assert!(matches!(prog.stmts[1], Stmt::Const { .. }));
+    }
+
+    #[test]
+    fn a_trailing_bang_is_optional() {
+        let prog = p("say \"hi\"!\nlet x be 1!\nset x to 2!\nreturn x!\n");
+        assert!(matches!(prog.stmts[0], Stmt::Say(_, _)));
+        assert!(matches!(prog.stmts[1], Stmt::Let { .. }));
+        assert!(matches!(prog.stmts[2], Stmt::Set { .. }));
+        assert!(matches!(prog.stmts[3], Stmt::GiveBack(_, _)));
     }
 
     #[test]

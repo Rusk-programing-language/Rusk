@@ -92,7 +92,7 @@ OPTIONS:
                         x86_64-unknown-linux-musl  aarch64-unknown-linux-musl
                         x86_64-pc-windows-msvc
   --home DIR          toolchain home (default: $HOME/.toastset)
-  --bin-dir DIR       install the `rusk` binary and bundled libraries into DIR
+  --bin-dir DIR       install rusk, rt/rusktime, and bundled libraries into DIR
   --no-verify         skip SHA-256 verification
   --no-modify-path    do not edit a shell or Windows PATH setting
   --no-startup        do not ask about the Windows Startup shortcut
@@ -499,7 +499,9 @@ try {
 uninstall() {
     [ -n "$BIN_DIR" ] || BIN_DIR="$TOASTSET_HOME/bin"
     remove_windows_startup
-    rm -f "$BIN_DIR/rusk" "$BIN_DIR/rusk.exe"
+    rm -f "$BIN_DIR/rusk" "$BIN_DIR/rusk.exe" \
+        "$BIN_DIR/rt" "$BIN_DIR/rt.exe" \
+        "$BIN_DIR/rusktime" "$BIN_DIR/rusktime.exe"
     rm -rf "$BIN_DIR/ruskmods" "$BIN_DIR/rusklib" "$BIN_DIR/fastlib"
     rm -rf "$TOASTSET_HOME"
     info "removed Rusk from $BIN_DIR and $TOASTSET_HOME"
@@ -676,11 +678,15 @@ tar -xzf "$tmpdir/$archive" -C "$tmpdir"
 mkdir -p "$BIN_DIR"
 
 # Install beside the destination and rename into place. Renaming replaces a
-# binary that is still running, where writing through it would fail.
-staged="$BIN_DIR/.rusk.toastset.$$$EXE"
-cp "$tmpdir/$name/rusk$EXE" "$staged" || die "I couldn't copy rusk to $BIN_DIR"
-chmod 755 "$staged" 2>/dev/null || true
-mv -f "$staged" "$BIN_DIR/rusk$EXE"
+# binary that is still running, where writing through it would fail. The
+# runtime has two names so `rt` is short to type and `rusktime` is explicit.
+for binary in rusk rt rusktime; do
+    [ -f "$tmpdir/$name/$binary$EXE" ] || die "the archive didn't contain $binary$EXE"
+    staged="$BIN_DIR/.$binary.toastset.$$$EXE"
+    cp "$tmpdir/$name/$binary$EXE" "$staged" || die "I couldn't copy $binary to $BIN_DIR"
+    chmod 755 "$staged" 2>/dev/null || true
+    mv -f "$staged" "$BIN_DIR/$binary$EXE"
+done
 
 # Put the modules and libraries where the installed compiler can find them.
 install_libraries
