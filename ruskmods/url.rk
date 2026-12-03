@@ -1,0 +1,2 @@
+# url.rk — compatibility shim for ruskmods/url/url.rk.
+import "url/url"

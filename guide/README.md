@@ -1079,8 +1079,8 @@ say double with 21        # 42
 The checkout also ships libraries written in Rusk. `ruskmods/` holds generic
 modules (`math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`,
 `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`,
-`bytes`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`,
-`gzip`) and the
+`base64`, `url`, `template`, `diff`, `bytes`, `maps`, `result`, `semver`,
+`manifest`, `lock`, `archive`, `fs`, `sha`, `gzip`) and the
 `installwork/` and `npmwork/` installer frameworks. `rusklib/` adds system/IO
 modules (`http`, `cache`, `database`, `fs_fast`, `platform`, `term`, `bench`,
 `clock`, `env`), file helpers, the `wheat/` terminal UI library, and one bundle. `fastlib/` adds libraries whose bottom layer is a
@@ -1093,6 +1093,10 @@ import "npmwork"
 import "rusklib/http"
 import "rusklib/database"
 import "rusklib/files"
+import "base64"
+import "url"
+import "template"
+import "diff"
 import "wheat/wheat"
 import "simple/simple"
 
@@ -1103,6 +1107,10 @@ say db_available
 say files_exists with "notes.txt"
 say fmt_pair with "Name" and "Rusk"
 say csv_encode_row with ["name", "age"]
+say base64_encode with "Rusk"
+say url_query_get with "?name=Rusk+Lang" and "name"
+say template_render_one with "Hello, {name}!" and "name" and "Rusk"
+say diff_render with "one\ntwo" and "one\nthree"
 say env_or with "EDITOR" and "vi"
 say wheat_box_around with "hello" and 0 and "rounded"
 ```
@@ -1122,6 +1130,10 @@ import "rusklib/term"
 import "args"
 import "fmt"
 import "csv"
+import "base64"
+import "url"
+import "template"
+import "diff"
 import "rusklib/clock"
 import "rusklib/env"
 import "rusklib/rusklib"
@@ -1489,7 +1501,7 @@ are ordinary Rusk source, not compiler magic, so you can read or copy them.
 
 | Path | What it is |
 |---|---|
-| `ruskmods/` | generic modules: `math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `bytes`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip` |
+| `ruskmods/` | generic modules: `math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `base64`, `url`, `template`, `diff`, `bytes`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip` |
 | `ruskmods/installwork/` | Rusk package registry, version requirements, resolver, archives, install prefix, and CLI |
 | `ruskmods/npmwork/` | npm/JS/TS framework: manifest, registry, resolver, installer, lock, global, project, and CLI |
 | `rusklib/http/`, `cache/`, `database/`, `fs_fast/`, `platform/`, `term/`, `bench/`, `clock/`, `env/` | system/IO helpers that shell out or read the environment |

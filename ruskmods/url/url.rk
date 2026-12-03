@@ -1,0 +1,177 @@
+# url.rk — URL helpers written in Rusk.
+#
+# Import it with `import "url"`. Every public name starts with `url_`. The
+# codecs work on the bytes a Rusk source text can spell directly, like
+# `ruskmods/bytes`; they give back "" when they meet a byte they cannot spell or
+# an invalid percent escape. Query pairs use the same `[key, value]` list shape
+# as `ruskmods/maps`.
+
+import "bytes"
+import "text"
+
+constant url_unreserved be "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
+constant url_hex be "0123456789ABCDEF"
+
+# Percent-encode one component. Unreserved letters, digits, `-`, `_`, `.`, and
+# `~` stay as they are; every other byte becomes `%HH`.
+to url_encode with s as view of text:
+    give back url_encode_with with s and ""
+
+# Percent-encode a path, keeping `/` as a separator.
+to url_encode_path with s as view of text:
+    give back url_encode_with with s and "/"
+
+# Encode with extra bytes left alone.
+to url_encode_with with s as view of text and extra as view of text:
+    let out be ""
+    let i be 1
+    while i is at most length of s:
+        let ch be letter i of s
+        let value be bytes_value with ch
+        if value is less than 0:
+            give back ""
+        let allowed be text_contains with url_unreserved and ch
+        if extra is not "":
+            if text_contains with extra and ch:
+                set allowed to true
+        if allowed:
+            set out to out + ch
+        otherwise:
+            let high be value / 16
+            let low be value - high * 16
+            set out to out + "%"
+            set out to out + (letter (high + 1) of url_hex)
+            set out to out + (letter (low + 1) of url_hex)
+        set i to i + 1
+    give back out
+
+# Decode percent escapes. An invalid escape or an unspellable byte gives "".
+to url_decode with s as view of text:
+    give back url_decode_with with s and false
+
+# Decode a query value, where `+` means a space.
+to url_decode_query with s as view of text:
+    give back url_decode_with with s and true
+
+# The shared decoder. `plus_as_space` selects the query rule.
+to url_decode_with with s as view of text and plus_as_space as a truth value:
+    let out be ""
+    let i be 1
+    let n be length of s
+    while i is at most n:
+        let ch be letter i of s
+        if ch is "%":
+            if i + 2 is more than n:
+                give back ""
+            let high be bytes_hex_digit with (letter (i + 1) of s)
+            let low be bytes_hex_digit with (letter (i + 2) of s)
+            if high is less than 0 or low is less than 0:
+                give back ""
+            let decoded be bytes_char with (high * 16 + low)
+            if decoded is "":
+                give back ""
+            set out to out + decoded
+            set i to i + 3
+        otherwise if plus_as_space and ch is "+":
+            set out to out + " "
+            set i to i + 1
+        otherwise:
+            set out to out + ch
+            set i to i + 1
+    give back out
+
+# Parse a query string into `[key, value]` pairs. A leading `?` is optional.
+# Empty pieces are skipped; duplicate keys are kept in order.
+to url_parse_query with query as view of text:
+    let source be copy of query
+    if text_starts_with with source and "?":
+        set source to text_drop with source and 1
+    let out be an empty list of lists of text
+    if source is "":
+        give back out
+    for each piece in (text_split with source and "&"):
+        if piece is not "":
+            let cut be text_index_of with piece and "="
+            let key be ""
+            let value be ""
+            if cut is 0:
+                set key to copy of piece
+            otherwise:
+                set key to part 1 to (cut - 1) of piece
+                set value to part (cut + 1) to (length of piece) of piece
+            let decoded_key be url_decode_query with key
+            let decoded_value be url_decode_query with value
+            add [decoded_key, decoded_value] to out
+    give back out
+
+# The first value for `key`, or "" when `key` is absent.
+to url_query_get with query as view of text and key as view of text:
+    for each pair in (url_parse_query with query):
+        if (item 1 of pair) is key:
+            give back copy of item 2 of pair
+    give back ""
+
+# True when `key` appears in the query.
+to url_query_has with query as view of text and key as view of text:
+    for each pair in (url_parse_query with query):
+        if (item 1 of pair) is key:
+            give back true
+    give back false
+
+# Render encoded `[key, value]` pairs as a query string, without `?`.
+to url_build_query with pairs as a view of a list of lists of text:
+    let pieces be an empty list of text
+    for each pair in pairs:
+        let key be url_encode with (item 1 of pair)
+        let value be url_encode with (item 2 of pair)
+        add (key + "=" + value) to pieces
+    give back text_join with pieces and "&"
+
+# True for an absolute URL or a protocol-relative `//host` reference.
+to url_is_absolute with url as view of text:
+    if text_starts_with with url and "//":
+        give back true
+    give back (text_index_of with url and "://") is more than 1
+
+# Join a base and a relative part with one slash. An absolute part replaces the
+# base, and an empty part leaves the other side alone.
+to url_join with base as view of text and part as view of text:
+    if base is "":
+        give back copy of part
+    if part is "":
+        give back copy of base
+    if url_is_absolute with part:
+        give back copy of part
+    let left be copy of base
+    let right be copy of part
+    if text_ends_with with left and "/":
+        if text_starts_with with right and "/":
+            set right to text_drop with right and 1
+        give back left + right
+    if text_starts_with with right and "/":
+        give back left + right
+    give back left + "/" + right
+
+# The fragment after `#`, without the marker.
+to url_fragment with url as view of text:
+    let cut be text_index_of with url and "#"
+    if cut is 0 or cut is (length of url):
+        give back ""
+    give back part (cut + 1) to (length of url) of url
+
+# Everything before the first `#`.
+to url_without_fragment with url as view of text:
+    let cut be text_index_of with url and "#"
+    if cut is 0:
+        give back copy of url
+    if cut is 1:
+        give back ""
+    give back part 1 to (cut - 1) of url
+
+# The query after `?`, without the marker or any fragment.
+to url_query with url as view of text:
+    let source be url_without_fragment with url
+    let cut be text_index_of with source and "?"
+    if cut is 0 or cut is (length of source):
+        give back ""
+    give back part (cut + 1) to (length of source) of source

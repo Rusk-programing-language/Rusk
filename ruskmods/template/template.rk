@@ -1,0 +1,73 @@
+# template.rk — small text templates written in Rusk.
+#
+# Import it with `import "template"`. Every public name starts with
+# `template_`. A template is ordinary text with `{name}` placeholders. Values
+# are `maps`-style `[key, value]` pairs. Unknown placeholders stay in the text,
+# so a partial render is safe; `{{` and `}}` render as literal braces.
+
+import "maps"
+import "text"
+
+# Render `source` with `[key, value]` pairs. Unknown names are left as `{name}`.
+to template_render with source as view of text and values as a view of a list of lists of text:
+    let out be ""
+    let i be 1
+    let n be length of source
+    while i is at most n:
+        let ch be letter i of source
+        if ch is "{" and i is less than n and (letter (i + 1) of source) is "{":
+            set out to out + "{"
+            set i to i + 2
+        otherwise if ch is "}" and i is less than n and (letter (i + 1) of source) is "}":
+            set out to out + "}"
+            set i to i + 2
+        otherwise if ch is "{":
+            let close be text_index_from with source and "}" and (i + 1)
+            if close is 0 or close is (i + 1):
+                set out to out + part i to i of source
+                set i to i + 1
+            otherwise:
+                let key be part (i + 1) to (close - 1) of source
+                if maps_has with values and key:
+                    set out to out + (maps_get with values and key)
+                otherwise:
+                    set out to out + part i to close of source
+                set i to close + 1
+        otherwise:
+            set out to out + ch
+            set i to i + 1
+    give back out
+
+# Render with one name and value.
+to template_render_one with source as view of text and key as view of text and value as view of text:
+    let pairs be an empty list of lists of text
+    add [copy of key, copy of value] to pairs
+    give back template_render with source and pairs
+
+# The placeholder names in `source`, unique and in first-seen order.
+to template_placeholders with source as view of text:
+    let out be maps_set_empty
+    let i be 1
+    let n be length of source
+    while i is at most n:
+        let ch be letter i of source
+        if ch is "{" and i is less than n and (letter (i + 1) of source) is "{":
+            set i to i + 2
+        otherwise if ch is "}" and i is less than n and (letter (i + 1) of source) is "}":
+            set i to i + 2
+        otherwise if ch is "{":
+            let close be text_index_from with source and "}" and (i + 1)
+            if close is 0 or close is (i + 1):
+                set i to i + 1
+            otherwise:
+                let key be part (i + 1) to (close - 1) of source
+                if not maps_set_has with out and key:
+                    set out to maps_set_add with out and key
+                set i to close + 1
+        otherwise:
+            set i to i + 1
+    give back out
+
+# True when `source` uses `{key}`.
+to template_has with source as view of text and key as view of text:
+    give back maps_set_has with (template_placeholders with source) and key

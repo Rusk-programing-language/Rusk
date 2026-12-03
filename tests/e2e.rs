@@ -1933,6 +1933,96 @@ fn the_text_and_markup_modules_run_together() {
 }
 
 #[test]
+fn the_encoding_and_diff_modules_run_together() {
+    let src = concat!(
+        "import \"base64\"\n",
+        "import \"url\"\n",
+        "import \"template\"\n",
+        "import \"diff\"\n",
+        "\n",
+        "say base64_encode with \"Rusk\"\n",
+        "say base64_encode with \"Rusk!\"\n",
+        "say base64_decode with \"UnVzayE=\"\n",
+        "say base64_is_valid with \"UnVzayE=\"\n",
+        "say base64_is_valid with \"bad!\"\n",
+        "say base64_encode_url with \"?\"\n",
+        "say base64_decode_url with \"Pw==\"\n",
+        "\n",
+        "say url_encode with \"a b/c?d=e&f\"\n",
+        "say url_encode_path with \"a b/c?d=e&f\"\n",
+        "say url_decode with \"a%20b%2Fc\"\n",
+        "say url_decode_query with \"Rusk+Lang%21\"\n",
+        "say url_parse_query with \"?name=Rusk+Lang&empty=&flag\"\n",
+        "say url_query_get with \"?name=Rusk+Lang&empty=&flag\" and \"name\"\n",
+        "say url_query_has with \"?name=Rusk+Lang\" and \"name\"\n",
+        "say url_build_query with [[\"name\", \"Rusk Lang\"], [\"sym\", \"a&b\"]]\n",
+        "say url_join with \"https://example.com/api/\" and \"/v1\"\n",
+        "say url_is_absolute with \"https://example.com\"\n",
+        "say url_fragment with \"https://example.com/#top\"\n",
+        "say url_without_fragment with \"https://example.com/#top\"\n",
+        "say url_query with \"https://example.com/?a=1#top\"\n",
+        "\n",
+        "let values be [[\"name\", \"Rusk\"]]\n",
+        "say template_render with \"Hello {name}!\" and values\n",
+        "say template_render with \"Hello {name}, {missing}!\" and values\n",
+        "say template_render with \"{{{name}}}\" and values\n",
+        "say template_placeholders with \"Hi {name} {x} {name}\"\n",
+        "say template_has with \"Hi {name}\" and \"name\"\n",
+        "say template_render_one with \"Hello, {name}!\" and \"name\" and \"Rusk\"\n",
+        "\n",
+        "let before be \"a\\nb\\nc\"\n",
+        "let after be \"a\\nx\\nc\\n\"\n",
+        "say diff_render with before and after\n",
+        "say diff_added with before and after\n",
+        "say diff_removed with before and after\n",
+        "say diff_same with before and before\n",
+        "say diff_same with before and after\n",
+    );
+    let (stdout, stderr, code) = run_full("encoding_and_diff_modules", src);
+    assert_eq!(
+        stdout,
+        concat!(
+            "UnVzaw==\n",
+            "UnVzayE=\n",
+            "Rusk!\n",
+            "true\n",
+            "false\n",
+            "Pw==\n",
+            "?\n",
+            "a%20b%2Fc%3Fd%3De%26f\n",
+            "a%20b/c%3Fd%3De%26f\n",
+            "a b/c\n",
+            "Rusk Lang!\n",
+            "[[name, Rusk Lang], [empty, ], [flag, ]]\n",
+            "Rusk Lang\n",
+            "true\n",
+            "name=Rusk%20Lang&sym=a%26b\n",
+            "https://example.com/api/v1\n",
+            "true\n",
+            "top\n",
+            "https://example.com/\n",
+            "a=1\n",
+            "Hello Rusk!\n",
+            "Hello Rusk, {missing}!\n",
+            "{Rusk}\n",
+            "[name, x]\n",
+            "true\n",
+            "Hello, Rusk!\n",
+            " a\n",
+            "-b\n",
+            "+x\n",
+            " c\n",
+            "1\n",
+            "1\n",
+            "true\n",
+            "false\n",
+        )
+    );
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn the_convenience_modules_run_together() {
     let src = concat!(
         "import \"args\"\n",

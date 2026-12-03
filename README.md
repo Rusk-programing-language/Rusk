@@ -506,8 +506,9 @@ A bare module name is resolved next to the importing file, then in `ruskmods/`,
 
 The checkout ships Rusk libraries under `ruskmods/`: focused generic modules
 (`math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`,
-`path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `bytes`,
-`maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip`)
+`path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `base64`,
+`url`, `template`, `diff`, `bytes`, `maps`, `result`, `semver`, `manifest`,
+`lock`, `archive`, `fs`, `sha`, `gzip`)
 and the
 `installwork/` and `npmwork/` installer frameworks. The `rusklib/` folder adds
 system/IO helpers (`http`, `cache`, `database`, `fs_fast`, `platform`, `term`,
@@ -530,6 +531,10 @@ say date_format_iso with 2026 and 11 and 12
 say files_exists with "notes.txt"
 say fmt_pair with "Name" and "Rusk"
 say csv_encode_row with ["name", "age"]
+say base64_encode with "Rusk"
+say url_query_get with "?name=Rusk+Lang" and "name"
+say template_render_one with "Hello, {name}!" and "name" and "Rusk"
+say diff_same with "one\ntwo" and "one\ntwo"
 say env_or with "EDITOR" and "vi"
 say wheat_box_around with "hello" and 0 and "rounded"
 ```

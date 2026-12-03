@@ -1,0 +1,2 @@
+# template.rk — compatibility shim for ruskmods/template/template.rk.
+import "template/template"

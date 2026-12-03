@@ -75,6 +75,10 @@ frameworks keep their own folder with internal modules.
 | `ini/ini.rk` | `ini_` | INI parsing, section and key lookup, rendering, setting, removal |
 | `glob/glob.rk` | `glob_` | `*` and `?` wildcard matching, any-match, and filtering |
 | `html/html.rk` | `html_` | escaping, tags, attributes, links, lists, entities, full pages |
+| `base64/base64.rk` | `base64_` | standard and URL-safe Base64 encode, decode, and validation |
+| `url/url.rk` | `url_` | percent-encoding, query parsing/building, path joining, fragments |
+| `template/template.rk` | `template_` | `{name}` placeholder rendering over `[key, value]` maps |
+| `diff/diff.rk` | `diff_` | line-based LCS diff rows, rendering, and add/remove counts |
 | `bytes/bytes.rk` | `bytes_` | byte length, slices, find, split, reverse, hex encode/decode |
 | `maps/maps.rk` | `maps_` | ordered maps as `[key, value]` pair lists, plus ordered sets |
 | `result/result.rk` | `result_` | `["ok", value]` / `["error", message]` results and unwrap helpers |

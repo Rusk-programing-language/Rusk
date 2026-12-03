@@ -1,0 +1,167 @@
+# base64.rk — Base64 codecs written in Rusk.
+#
+# Import it with `import "base64"`. Every public name starts with `base64_`.
+# Rusk text is a byte string, but only the bytes that a source text can spell
+# directly (NUL, tab, LF, CR, and printable ASCII) have numeric values. Like
+# `ruskmods/bytes`, this module gives back "" when it meets a byte it cannot
+# spell, and decoding also gives back "" on invalid input.
+#
+# `base64_encode` and `base64_decode` use the standard `+/` alphabet.
+# `base64_encode_url` and `base64_decode_url` use the URL-safe `-_` alphabet.
+# Whitespace is ignored while decoding, and both padded and unpadded input is
+# accepted.
+
+import "bytes"
+
+constant base64_standard be "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+constant base64_urlsafe be "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+# Encode with the standard alphabet.
+to base64_encode with s as view of text:
+    give back base64_encode_with with s and base64_standard
+
+# Encode with the URL-safe alphabet.
+to base64_encode_url with s as view of text:
+    give back base64_encode_with with s and base64_urlsafe
+
+# Encode `s` with either alphabet. Each group of up to three bytes makes four
+# characters, with `=` padding to a whole group.
+to base64_encode_with with s as view of text and alphabet as view of text:
+    let out be ""
+    let i be 1
+    let n be length of s
+    while i is at most n:
+        let first be bytes_value with (letter i of s)
+        if first is less than 0:
+            give back ""
+        let second be 0
+        let third be 0
+        let left be n - i + 1
+        if left is at least 2:
+            set second to bytes_value with (letter (i + 1) of s)
+            if second is less than 0:
+                give back ""
+        if left is at least 3:
+            set third to bytes_value with (letter (i + 2) of s)
+            if third is less than 0:
+                give back ""
+        let first_high be first / 4
+        let first_low be first - first_high * 4
+        let second_high be second / 16
+        let second_low be second - second_high * 16
+        set out to out + (letter (first_high + 1) of alphabet)
+        set out to out + (letter (first_low * 16 + second_high + 1) of alphabet)
+        if left is at least 2:
+            let third_high be third / 64
+            set out to out + (letter (second_low * 4 + third_high + 1) of alphabet)
+        otherwise:
+            set out to out + "="
+        if left is at least 3:
+            let third_low be third - (third / 64) * 64
+            set out to out + (letter (third_low + 1) of alphabet)
+        otherwise:
+            set out to out + "="
+        set i to i + 3
+    give back out
+
+# Decode with the standard alphabet.
+to base64_decode with s as view of text:
+    let result be base64_decode_result with s and base64_standard
+    if item 1 of result is "ok":
+        give back copy of item 2 of result
+    give back ""
+
+# Decode with the URL-safe alphabet.
+to base64_decode_url with s as view of text:
+    let result be base64_decode_result with s and base64_urlsafe
+    if item 1 of result is "ok":
+        give back copy of item 2 of result
+    give back ""
+
+# True when `s` is valid standard Base64.
+to base64_is_valid with s as view of text:
+    let result be base64_decode_result with s and base64_standard
+    give back item 1 of result is "ok"
+
+# True when `s` is valid URL-safe Base64.
+to base64_is_valid_url with s as view of text:
+    let result be base64_decode_result with s and base64_urlsafe
+    give back item 1 of result is "ok"
+
+# Remove spaces, tabs, carriage returns, and newlines before decoding.
+to base64_strip_whitespace with s as view of text:
+    let out be ""
+    let i be 1
+    while i is at most length of s:
+        let ch be letter i of s
+        if ch is not " " and ch is not "\t" and ch is not "\r" and ch is not "\n":
+            set out to out + ch
+        set i to i + 1
+    give back out
+
+# The position of `ch` in `alphabet`, or -1.
+to base64_index with alphabet as view of text and ch as view of text:
+    let i be 1
+    while i is at most length of alphabet:
+        if (letter i of alphabet) is ch:
+            give back i - 1
+        set i to i + 1
+    give back -1
+
+# Decode `s` into `["ok", bytes]` or `["error", ""]`.
+to base64_decode_result with s as view of text and alphabet as view of text:
+    let clean be base64_strip_whitespace with s
+    let n be length of clean
+    let padding be 0
+    if n is at least 1 and (letter n of clean) is "=":
+        set padding to 1
+        if n is at least 2 and (letter (n - 1) of clean) is "=":
+            set padding to 2
+    let data_length be n - padding
+    if data_length is 1:
+        give back ["error", ""]
+    if padding is 1 and data_length / 4 * 4 is not data_length - 3:
+        give back ["error", ""]
+    if padding is 2 and data_length / 4 * 4 is not data_length - 2:
+        give back ["error", ""]
+    if padding is 0:
+        let remainder be data_length - (data_length / 4) * 4
+        if remainder is 1:
+            give back ["error", ""]
+    let out be ""
+    let i be 1
+    while i is at most data_length:
+        let left be data_length - i + 1
+        if left is 1:
+            give back ["error", ""]
+        let a be base64_index with alphabet and (letter i of clean)
+        let b be base64_index with alphabet and (letter (i + 1) of clean)
+        if a is less than 0 or b is less than 0:
+            give back ["error", ""]
+        let c be 0
+        let first be a * 4 + b / 16
+        let second be (b - (b / 16) * 16) * 16
+        let first_char be bytes_char with first
+        if first_char is "":
+            give back ["error", ""]
+        set out to out + first_char
+        if left is at least 3:
+            set c to base64_index with alphabet and (letter (i + 2) of clean)
+            if c is less than 0:
+                give back ["error", ""]
+            set second to second + c / 4
+            let second_char be bytes_char with second
+            if second_char is "":
+                give back ["error", ""]
+            set out to out + second_char
+        if left is at least 4:
+            let d be base64_index with alphabet and (letter (i + 3) of clean)
+            if d is less than 0:
+                give back ["error", ""]
+            let third be (c - (c / 4) * 4) * 64 + d
+            let third_char be bytes_char with third
+            if third_char is "":
+                give back ["error", ""]
+            set out to out + third_char
+        set i to i + 4
+    give back ["ok", out]

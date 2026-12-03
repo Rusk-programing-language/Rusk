@@ -1,0 +1,113 @@
+# diff.rk — line-based diffs written in Rusk.
+#
+# Import it with `import "diff"`. Every public name starts with `diff_`. The
+# diff is a longest common subsequence over `text_lines`, so it compares whole
+# lines and keeps the original line text. Rendering uses ` ` for a kept line,
+# `-` for a left-only line, and `+` for a right-only line.
+
+import "text"
+
+# Split text into diff lines, without their newlines.
+to diff_lines with source as view of text:
+    give back text_lines with source
+
+# A table of LCS lengths with one extra zero row and column. `diff_lcs_table`
+# returns `[row0, row1, ...]`, and each row is a list of numbers.
+to diff_lcs_table with left as view of a list of text and right as view of a list of text:
+    let table be an empty list of lists of numbers
+    let right_length be length of right
+    let zero_row be an empty list of numbers
+    let i be 0
+    while i is at most right_length:
+        add 0 to zero_row
+        set i to i + 1
+    add zero_row to table
+    for each left_line in left:
+        let previous be item (length of table) of table
+        let row be an empty list of numbers
+        add 0 to row
+        let j be 1
+        while j is at most right_length:
+            let right_line be item j of right
+            let value be 0
+            if left_line is right_line:
+                set value to (item j of previous) + 1
+            otherwise:
+                let above be item (j + 1) of previous
+                let before be item j of row
+                if above is at least before:
+                    set value to above
+                otherwise:
+                    set value to before
+            add value to row
+            set j to j + 1
+        add row to table
+    give back table
+
+# Walk the LCS table backwards and produce `[mark, line]` rows in order.
+to diff_rows with left as view of a list of text and right as view of a list of text:
+    let table be diff_lcs_table with left and right
+    let reversed be an empty list of lists of text
+    let i be length of left
+    let j be length of right
+    while i is more than 0 or j is more than 0:
+        if i is more than 0 and j is more than 0:
+            let left_line be item i of left
+            let right_line be item j of right
+            if left_line is right_line:
+                add [" ", copy of left_line] to reversed
+                set i to i - 1
+                set j to j - 1
+                continue
+        let above be 0
+        let before be 0
+        if i is more than 0:
+            set above to item (j + 1) of (item i of table)
+        if j is more than 0:
+            set before to item j of (item (i + 1) of table)
+        if j is more than 0 and (i is 0 or before is at least above):
+            add ["+", copy of (item j of right)] to reversed
+            set j to j - 1
+        otherwise:
+            add ["-", copy of (item i of left)] to reversed
+            set i to i - 1
+    let out be an empty list of lists of text
+    let k be length of reversed
+    while k is at least 1:
+        add item k of reversed to out
+        set k to k - 1
+    give back out
+
+# Diff two texts and give back `[mark, line]` rows.
+to diff_compare with left as view of text and right as view of text:
+    give back diff_rows with (diff_lines with left) and (diff_lines with right)
+
+# True when the texts have the same lines.
+to diff_same with left as view of text and right as view of text:
+    for each row in (diff_compare with left and right):
+        if item 1 of row is not " ":
+            give back false
+    give back true
+
+# Render the diff as one line per row, prefixed by ` `, `-`, or `+`.
+to diff_render with left as view of text and right as view of text:
+    let lines be an empty list of text
+    for each row in (diff_compare with left and right):
+        add ((item 1 of row) + (item 2 of row)) to lines
+    give back text_join with lines and "\n"
+
+# How many left-only lines the diff contains.
+to diff_added with left as view of text and right as view of text:
+    let count be 0
+    for each row in (diff_compare with left and right):
+        if item 1 of row is "+":
+            set count to count + 1
+    give back count
+
+# How many right-only lines the diff contains.
+to diff_removed with left as view of text and right as view of text:
+    let count be 0
+    for each row in (diff_compare with left and right):
+        if item 1 of row is "-":
+            set count to count + 1
+    give back count
