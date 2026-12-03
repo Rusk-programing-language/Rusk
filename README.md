@@ -28,6 +28,11 @@ syscalls.
 
 ## Status
 
+v1.2.8 adds four pure-Rusk modules: `base64` for standard and URL-safe
+encoding, `url` for percent-encoding and query handling, `template` for
+`{name}` placeholders over maps, and `diff` for line-based comparisons. Root
+shims, the `rusklib/rusklib` bundle, documentation, and tests cover all four.
+
 v1.2.7 is a small source-tree fix. Adding the `rt` and `rusktime` binaries made
 bare `cargo run` ambiguous, so `cargo run -- check ...` and the quick-start
 commands stopped working from a checkout. The package now declares `rusk` as
@@ -182,7 +187,7 @@ curl --proto '=https' --tlsv1.2 -sSf \
 ```
 
 ```console
-sh toastset --version 1.2.7
+sh toastset --version 1.2.8
 sh toastset --target aarch64-unknown-linux-musl
 sh toastset --bin-dir "$HOME/.local/bin"
 ```
@@ -216,7 +221,7 @@ opens at login? [y/N]` and creates `Rusk.lnk` in your personal Startup folder
 only after `y`. Answering `n`, passing `--no-startup`, or setting
 `TOASTSET_NO_STARTUP=1` skips the question. `--uninstall` removes the shortcut.
 Pass `--no-modify-path` (or `TOASTSET_NO_MODIFY_PATH=1`) to leave `PATH` alone,
-`--version 1.2.7` to pin a release, or `--bin-dir` to choose the directory.
+`--version 1.2.8` to pin a release, or `--bin-dir` to choose the directory.
 `curl.exe` and `tar.exe` ship with Windows 10 version 1803 and newer. Set
 `TOASTSET_POSIX_FORCE=1` only if you deliberately want the older POSIX-shell
 install path from Git Bash.
@@ -239,7 +244,7 @@ compiler can bake and embeds the source, so it can move between machines:
 $ rusk toast hello.rk
 toasted hello.rk -> hello.tst (80.9 KB, aarch64, x86_64, windows-x86_64, 0 dependencies)
 $ rusk check hello.tst
-hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.2.7)
+hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.2.8)
   aarch64: 6.7 KB code, 357 B data, 1088.2 KB zeroed
   x86_64: 33.5 KB code, 357 B data, 1088.2 KB zeroed
   windows-x86_64: 39.2 KB code, 425 B data, 1088.2 KB zeroed
