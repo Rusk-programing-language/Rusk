@@ -1,0 +1,51 @@
+# rskffi.rk — a small wrapper around the `cffi` native-call layer.
+#
+# Import it with `import "rskffi"`. Every public name starts with `rskffi_`.
+# It offers the same operations as `cffi` with a friendlier shape: write
+# helpers give back the address so calls can be chained, and `rskffi_call`
+# takes a list of number arguments instead of a fixed arity.
+#
+#     import "rskffi"
+#     let code be rskffi_reserve with 16
+#     rskffi_write with code and [192, 3, 95, 214]   # aarch64: ret
+#     rskffi_ready with code and 16
+#     say rskffi_call with code and (an empty list of numbers)
+#
+# Calls are unchecked; see `cffi` for the details.
+
+import "../cffi/cffi"
+
+# Reserve executable memory, or 0 when unavailable.
+to rskffi_reserve with size as number:
+    give back cffi_reserve with size
+
+# One byte of memory.
+to rskffi_byte with address as number:
+    give back cffi_byte with address
+
+# Write a list of byte values at `address`; gives the address back.
+to rskffi_write with address as number and values as view of a list of numbers:
+    give back cffi_write with address and values
+
+# Publish written code; gives the address back.
+to rskffi_ready with address as number and size as number:
+    give back cffi_ready with address and size
+
+# Call `address` with the numbers in `args` (at most six).
+to rskffi_call with address as number and args as view of a list of numbers:
+    let count be length of args
+    if count is 0:
+        give back cffi_call0 with address
+    if count is 1:
+        give back cffi_call1 with address and (item 1 of args)
+    if count is 2:
+        give back cffi_call2 with address and (item 1 of args) and (item 2 of args)
+    if count is 3:
+        give back cffi_call3 with address and (item 1 of args) and (item 2 of args) and (item 3 of args)
+    if count is 4:
+        give back cffi_call4 with address and (item 1 of args) and (item 2 of args) and (item 3 of args) and (item 4 of args)
+    if count is 5:
+        give back cffi_call5 with address and (item 1 of args) and (item 2 of args) and (item 3 of args) and (item 4 of args) and (item 5 of args)
+    if count is 6:
+        give back cffi_call6 with address and (item 1 of args) and (item 2 of args) and (item 3 of args) and (item 4 of args) and (item 5 of args) and (item 6 of args)
+    give back -1

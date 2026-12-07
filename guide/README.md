@@ -1079,6 +1079,29 @@ a runtime error, so an explicit `turn off raw terminal` is convenient but not
 required. When standard input is a pipe or a file, raw mode is skipped and
 `read key` simply reads a byte, which keeps the same program usable in scripts.
 
+### Native calls
+
+Rusk can write machine instructions into executable memory and call them.
+This is the lowest level of the language, useful for experiments and for
+bridging to native code:
+
+```rusk
+import "rskffi"
+
+let code be rskffi_reserve with 16
+rskffi_write with code and [192, 3, 95, 214]   # aarch64: ret
+rskffi_ready with code and 16
+say rskffi_call with code and (an empty list of numbers)
+```
+
+The raw primaries are `reserve N bytes of code`, `set byte at ADDRESS to
+VALUE`, `byte at ADDRESS`, `make code ready at ADDRESS for N bytes`, and
+`call foreign ADDRESS with ...`. The `cffi` module wraps them directly and
+`rskffi` adds list-based calls. The bytes are real machine instructions, so
+they differ between AArch64 and x86-64. Calls use the C ABI and are unchecked:
+a wrong address or signature crashes the program. Loading an existing C
+library still needs a dynamic loader, which Rusk does not have yet.
+
 ### Standard error and exit status
 
 ```rusk
@@ -1614,7 +1637,7 @@ them.
 | `ruskmods/` | generic modules: `math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `base64`, `url`, `template`, `diff`, `bytes`, `buffer`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip` |
 | `ruskmods/installwork/` | Rusk package registry, version requirements, resolver, archives, install prefix, and CLI |
 | `ruskmods/npmwork/` | npm/JS/TS framework: manifest, registry, resolver, installer, lock, global, project, and CLI |
-| `rusklib/http/`, `cache/`, `database/`, `fs_fast/`, `platform/`, `term/`, `bench/`, `clock/`, `env/`, `io/`, `rsktrace/` | system/IO helpers that shell out, read the environment, wait on descriptors, or record traces |
+| `rusklib/http/`, `cache/`, `database/`, `fs_fast/`, `platform/`, `term/`, `bench/`, `clock/`, `env/`, `io/`, `rsktrace/`, `cffi/`, `rskffi/` | system/IO helpers that shell out, read the environment, wait on descriptors, record traces, or call native code |
 | `rusklib/files/files.rk` | canonical file and directory helpers; `rusklib/files.rk` forwards to it |
 | `rusklib/rusklib.rk` | one import that pulls in the whole helper bundle |
 | `rusklib/wheat/` | **wheat**, the terminal UI library: widths, colours, styles, boxes, tables, progress bars, panels, layout, and themes |

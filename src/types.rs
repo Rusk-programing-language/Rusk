@@ -453,6 +453,22 @@ fn infer_stmts(
             Stmt::Close { socket, line } => {
                 infer_number(socket, "close", "a connection number", scope, sigs, *line)?;
             }
+            Stmt::SetByte {
+                address,
+                value,
+                line,
+            } => {
+                infer_number(address, "set byte", "an address", scope, sigs, *line)?;
+                infer_number(value, "set byte", "a byte value", scope, sigs, *line)?;
+            }
+            Stmt::FlushCode {
+                address,
+                count,
+                line,
+            } => {
+                infer_number(address, "make code ready", "an address", scope, sigs, *line)?;
+                infer_number(count, "make code ready", "a byte count", scope, sigs, *line)?;
+            }
             Stmt::RawTerminal { .. } => {}
             Stmt::GuiShow(window, line) => {
                 infer_number(
@@ -1072,6 +1088,47 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
                 }
             }
             Ok(Some(Ty::Str))
+        }
+        Expr::MapCode(count) => {
+            let t = type_of(count, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Int {
+                    return Err(format!(
+                        "'reserve' needs a size as a number, but this is {t}"
+                    ));
+                }
+            }
+            Ok(Some(Ty::Int))
+        }
+        Expr::ByteAt(address) => {
+            let t = type_of(address, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Int {
+                    return Err(format!(
+                        "'byte at' needs an address as a number, but this is {t}"
+                    ));
+                }
+            }
+            Ok(Some(Ty::Int))
+        }
+        Expr::CallForeign { address, args } => {
+            let t = type_of(address, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Int {
+                    return Err(format!(
+                        "'call foreign' needs an address as a number, but this is {t}"
+                    ));
+                }
+            }
+            for arg in args {
+                let t = type_of(arg, scope, sigs)?;
+                if let Some(t) = t {
+                    if t != Ty::Int {
+                        return Err(format!("'call foreign' passes numbers, but this is {t}"));
+                    }
+                }
+            }
+            Ok(Some(Ty::Int))
         }
         Expr::ReadKey => Ok(Some(Ty::Str)),
         Expr::GuiWindow {

@@ -503,6 +503,24 @@ impl Rewriter<'_> {
                 socket: self.expr(socket, locals),
                 line,
             },
+            Stmt::SetByte {
+                address,
+                value,
+                line,
+            } => Stmt::SetByte {
+                address: self.expr(address, locals),
+                value: self.expr(value, locals),
+                line,
+            },
+            Stmt::FlushCode {
+                address,
+                count,
+                line,
+            } => Stmt::FlushCode {
+                address: self.expr(address, locals),
+                count: self.expr(count, locals),
+                line,
+            },
             Stmt::RawTerminal { on, line } => Stmt::RawTerminal { on, line },
             Stmt::GuiShow(e, line) => Stmt::GuiShow(self.expr(e, locals), line),
             Stmt::GuiSetText {
@@ -711,6 +729,12 @@ impl Rewriter<'_> {
             Expr::ReadUpTo { socket, count } => Expr::ReadUpTo {
                 socket: Box::new(self.expr(*socket, locals)),
                 count: Box::new(self.expr(*count, locals)),
+            },
+            Expr::MapCode(count) => Expr::MapCode(Box::new(self.expr(*count, locals))),
+            Expr::ByteAt(address) => Expr::ByteAt(Box::new(self.expr(*address, locals))),
+            Expr::CallForeign { address, args } => Expr::CallForeign {
+                address: Box::new(self.expr(*address, locals)),
+                args: args.into_iter().map(|arg| self.expr(arg, locals)).collect(),
             },
             Expr::Unary(op, inner) => Expr::Unary(op, Box::new(self.expr(*inner, locals))),
             Expr::Binary(op, left, right) => Expr::Binary(

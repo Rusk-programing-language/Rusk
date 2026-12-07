@@ -1,0 +1,73 @@
+# cffi.rk — low-level native calls written in Rusk.
+#
+# Import it with `import "cffi"`. Every public name starts with `cffi_`.
+# This is the raw layer: it reserves executable memory, writes bytes into it,
+# publishes the written instructions, and calls an address with up to six
+# number arguments using the platform's C calling convention.
+#
+#     import "cffi"
+#     let code be cffi_reserve with 16
+#     cffi_write with code and [192, 3, 95, 214]   # aarch64: ret
+#     cffi_ready with code and 16
+#     say cffi_call0 with code
+#
+# There is no loader here: an address has to come from somewhere already
+# mapped. Reserving executable memory works on Linux; the experimental
+# Windows target reports that it is unavailable. Calls are unchecked, exactly
+# like calling a C function pointer: a wrong address or signature crashes the
+# program.
+
+# Reserve `size` bytes of writable, executable memory. Gives back the address,
+# or 0 when the platform cannot provide one.
+to cffi_reserve with size as number:
+    give back reserve size bytes of code
+
+# One byte of memory as a number.
+to cffi_byte with address as number:
+    give back byte at address
+
+# Write one byte at `address + offset`.
+to cffi_write_byte with address as number and offset as number and value as number:
+    set byte at (address + offset) to value
+    give back address
+
+# Write a list of byte values starting at `address`.
+to cffi_write with address as number and values as view of a list of numbers:
+    let i be 1
+    while i is at most length of values:
+        set byte at (address + i - 1) to (item i of values)
+        set i to i + 1
+    give back address
+
+# Publish written instructions so the processor can run them.
+to cffi_ready with address as number and size as number:
+    make code ready at address for size
+    give back address
+
+# Call the address with no arguments.
+to cffi_call0 with address as number:
+    give back call foreign address
+
+# Call the address with one number argument.
+to cffi_call1 with address as number and a as number:
+    give back call foreign address with a
+
+# Call the address with two number arguments.
+to cffi_call2 with address as number and a as number and b as number:
+    give back call foreign address with a and b
+
+# Call the address with three number arguments.
+to cffi_call3 with address as number and a as number and b as number and c as number:
+    give back call foreign address with a and b and c
+
+# Call the address with four number arguments.
+to cffi_call4 with address as number and a as number and b as number and c as number and d as number:
+    give back call foreign address with a and b and c and d
+
+# Call the address with five number arguments.
+to cffi_call5 with address as number and a as number and b as number and c as number and d as number and e as number:
+    give back call foreign address with a and b and c and d and e
+
+# Call the address with six number arguments.
+to cffi_call6 with address as number and a as number and b as number and c as number and d as number and e as number and f as number:
+    give back call foreign address with a and b and c and d and e and f

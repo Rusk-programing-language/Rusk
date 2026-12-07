@@ -239,6 +239,22 @@ impl<'a> Checker<'a> {
             Stmt::Close { socket, line } => {
                 Self::line_at(*line, self.expr(socket, scope, Use::Read))?;
             }
+            Stmt::SetByte {
+                address,
+                value,
+                line,
+            } => {
+                Self::line_at(*line, self.expr(address, scope, Use::Read))?;
+                Self::line_at(*line, self.expr(value, scope, Use::Read))?;
+            }
+            Stmt::FlushCode {
+                address,
+                count,
+                line,
+            } => {
+                Self::line_at(*line, self.expr(address, scope, Use::Read))?;
+                Self::line_at(*line, self.expr(count, scope, Use::Read))?;
+            }
             Stmt::RawTerminal { .. } => {}
             Stmt::GuiShow(window, line) => {
                 Self::line_at(*line, self.expr(window, scope, Use::Read))?;
@@ -461,6 +477,14 @@ impl<'a> Checker<'a> {
             Expr::ReadUpTo { socket, count } => {
                 self.expr(socket, scope, Use::Read)?;
                 self.expr(count, scope, Use::Read)?;
+            }
+            Expr::MapCode(count) => self.expr(count, scope, Use::Read)?,
+            Expr::ByteAt(address) => self.expr(address, scope, Use::Read)?,
+            Expr::CallForeign { address, args } => {
+                self.expr(address, scope, Use::Read)?;
+                for arg in args {
+                    self.expr(arg, scope, Use::Read)?;
+                }
             }
             Expr::AllArguments => {}
             Expr::GuiWindow {

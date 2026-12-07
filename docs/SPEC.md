@@ -210,6 +210,12 @@ turn on raw terminal           # clear ECHO and ICANON on standard input
 let key be read key            # one byte as text, or empty at end of input
 turn off raw terminal          # restore the saved settings
 
+let code be reserve 16 bytes of code  # executable memory, or 0
+set byte at code to 195        # write one byte (x86-64: ret)
+say byte at code               # read one byte: 195
+make code ready at code for 1 bytes  # publish the instruction cache
+say call foreign code          # call native code, result as a number
+
 warn "the oven is hot"         # like `say`, but on standard error
 stop with 2                    # end now with exit status 2
 ```
@@ -302,6 +308,24 @@ Rules:
 - `read key` reads one byte from standard input and gives back it as text, or
   empty text at end of input. It does not decode escape sequences; an arrow key
   arrives as several separate bytes.
+- `reserve N bytes of code` maps anonymous, writable, executable memory with
+  `mmap` and gives back its address, or `0` when the mapping fails. A count of
+  zero or less gives `0`. The experimental Windows target reports that
+  executable memory is unavailable.
+- `set byte at ADDRESS to VALUE` stores the low eight bits of `VALUE` at
+  `ADDRESS`. `byte at ADDRESS` reads one byte as a number from 0 to 255. Both
+  are unchecked: an address that is not mapped crashes the program.
+- `make code ready at ADDRESS for N bytes` cleans and invalidates the
+  instruction cache on AArch64 and executes the barriers afterwards. On x86-64
+  it does nothing because that cache is coherent. Call it after writing code
+  and before calling it.
+- `call foreign ADDRESS with A and B ...` calls native machine code at
+  `ADDRESS` using the host's C calling convention. AArch64 passes arguments in
+  X0..X5, x86-64 System V passes them in RDI, RSI, RDX, RCX, R8, and R9, and
+  both return the result in X0 (RAX on x86-64). At most six number arguments
+  are accepted. The call is unchecked: a wrong address, count, or signature
+  crashes the program. The experimental Windows target reports that foreign
+  calls are not supported.
 - Every path rule above uses the same 4 KiB scratch area as files, so a path
   longer than 4095 bytes stops with `burnt: that file path is too long`.
 

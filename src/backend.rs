@@ -399,6 +399,44 @@ impl Asm {
         }
     }
 
+    /// Call native code at `address` with the first `arg_count` virtual
+    /// registers as C arguments. The result lands in X0.
+    pub fn call_foreign(&mut self, address: u8, arg_count: usize) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.call_foreign(address, arg_count),
+            Inner::X86_64(a) => a.call_foreign(address, arg_count),
+        }
+    }
+
+    /// `dc cvau, reg` / `ic ivau, reg` / barriers. No-ops on x86-64.
+    pub fn dc_cvau(&mut self, reg: u8) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.dc_cvau(reg),
+            Inner::X86_64(a) => a.dc_cvau(reg),
+        }
+    }
+
+    pub fn ic_ivau(&mut self, reg: u8) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.ic_ivau(reg),
+            Inner::X86_64(a) => a.ic_ivau(reg),
+        }
+    }
+
+    pub fn dsb_ish(&mut self) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.dsb_ish(),
+            Inner::X86_64(a) => a.dsb_ish(),
+        }
+    }
+
+    pub fn isb(&mut self) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.isb(),
+            Inner::X86_64(a) => a.isb(),
+        }
+    }
+
     pub fn bcond_label(&mut self, cond: u8, label: &str) {
         match &mut self.inner {
             Inner::AArch64(a) => a.bcond_label(cond, label),

@@ -1033,6 +1033,28 @@ impl Asm {
         self.u8(0xD0);
     }
 
+    /// Call native code at `address` with the first `arg_count` virtual
+    /// registers as arguments. The System V ABI takes arguments in
+    /// RDI, RSI, RDX, RCX, R8, R9 and returns in RAX.
+    pub fn call_foreign(&mut self, address: u8, arg_count: usize) {
+        const ARG_REGS: [u8; 6] = [RDI, RSI, RDX, RCX, R8, R9];
+        for (index, phys) in ARG_REGS.iter().enumerate().take(arg_count) {
+            self.load_vreg(*phys, index as u8);
+        }
+        self.flush_all();
+        self.load_vreg(RAX, address);
+        self.u8(0xFF);
+        self.u8(0xD0);
+        self.store_vreg(X0, RAX);
+    }
+
+    // x86-64 keeps its instruction cache coherent, so publishing written
+    // code needs no explicit flush.
+    pub fn dc_cvau(&mut self, _reg: u8) {}
+    pub fn ic_ivau(&mut self, _reg: u8) {}
+    pub fn dsb_ish(&mut self) {}
+    pub fn isb(&mut self) {}
+
     pub fn bcond_label(&mut self, cond: u8, label: &str) {
         self.flush_all();
         let at = self.code.len();

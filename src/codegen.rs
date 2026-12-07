@@ -280,6 +280,8 @@ pub fn compile_for_with_optimization(
     cg.emit_close_socket();
     cg.emit_wait_socket();
     cg.emit_read_up_to();
+    cg.emit_map_code();
+    cg.emit_flush_code();
     cg.emit_raw_terminal_on();
     cg.emit_raw_terminal_off();
     cg.emit_read_key();
@@ -595,6 +597,16 @@ impl Codegen {
                 self.send_text(text, socket).map_err(|m| at(*line, m))
             }
             Stmt::Close { socket, line } => self.close_socket(socket).map_err(|m| at(*line, m)),
+            Stmt::SetByte {
+                address,
+                value,
+                line,
+            } => self.set_byte(address, value).map_err(|m| at(*line, m)),
+            Stmt::FlushCode {
+                address,
+                count,
+                line,
+            } => self.flush_code(address, count).map_err(|m| at(*line, m)),
             Stmt::RawTerminal { on, .. } => {
                 if *on {
                     self.asm.bl_label("raw_terminal_on");
@@ -2352,6 +2364,28 @@ impl Codegen {
                 self.asm.bl_label("read_up_to");
                 Ok(Ty::Str)
             }
+            Expr::MapCode(count) => {
+                let ty = self.expr(count)?;
+                if ty != Ty::Int {
+                    return Err(format!(
+                        "'reserve' needs a size as a number, but this is {ty}"
+                    ));
+                }
+                self.asm.bl_label("map_code");
+                Ok(Ty::Int)
+            }
+            Expr::ByteAt(address) => {
+                let ty = self.expr(address)?;
+                if ty != Ty::Int {
+                    return Err(format!(
+                        "'byte at' needs an address as a number, but this is {ty}"
+                    ));
+                }
+                self.asm.mov_reg_reg(X1, X0);
+                self.asm.ldrb(X0, X1, 0);
+                Ok(Ty::Int)
+            }
+            Expr::CallForeign { address, args } => self.call_foreign(address, args),
             Expr::ReadKey => {
                 self.asm.bl_label("read_key");
                 Ok(Ty::Str)
@@ -4677,6 +4711,146 @@ impl Codegen {
         a.ldr(X30, SP, 16);
         a.add_imm(SP, SP, 32);
         a.ret();
+    }
+
+    /// `map_code`: X0 = byte count. Gives back an executable, writable mapping,
+    /// or 0 when the platform cannot provide one.
+    fn emit_map_code(&mut self) {
+        if self.target.is_windows() {
+            let error = self.intern("burnt: executable memory is not supported on Windows yet\n");
+            let a = &mut self.asm;
+            a.label("map_code");
+            a.mov_abs(X0, error);
+            a.b_label("runtime_fail");
+            return;
+        }
+        let a = &mut self.asm;
+        a.label("map_code");
+        a.sub_imm(SP, SP, 16);
+        a.str(X30, SP, 0);
+        a.mov_reg_reg(X1, X0); // length
+        a.movz_reg(X0, 0); // any address
+        a.movz_reg(X2, 7); // PROT_READ | PROT_WRITE | PROT_EXEC
+        a.mov_imm64(X3, 0x22); // MAP_PRIVATE | MAP_ANONYMOUS
+        a.mov_imm64(X4, (-1i64) as u64);
+        a.movz_reg(X5, 0);
+        a.mov_imm64(X8, SYS_MMAP);
+        a.svc();
+        a.cmp_reg_reg(X0, XZR);
+        a.bcond_label(CC_GE, "map_code_done");
+        a.movz_reg(X0, 0);
+        a.label("map_code_done");
+        a.ldr(X30, SP, 0);
+        a.add_imm(SP, SP, 16);
+        a.ret();
+    }
+
+    /// `flush_code`: X0 = address, X1 = byte count. Cleans and invalidates the
+    /// instruction cache on AArch64; x86-64 has a coherent instruction cache.
+    fn emit_flush_code(&mut self) {
+        let a = &mut self.asm;
+        a.label("flush_code");
+        // Round the start down to a 64-byte cache line and walk to the end.
+        a.mov_imm64(X2, !63u64);
+        a.and_reg_reg(X3, X0, X2);
+        a.add_reg_reg(X4, X0, X1);
+        a.label("flush_code_loop");
+        a.cmp_reg_reg(X3, X4);
+        a.bcond_label(CC_GE, "flush_code_done");
+        a.dc_cvau(X3);
+        a.ic_ivau(X3);
+        a.add_imm(X3, X3, 64);
+        a.b_label("flush_code_loop");
+        a.label("flush_code_done");
+        a.dsb_ish();
+        a.isb();
+        a.ret();
+    }
+
+    /// `make code ready at ADDRESS for N bytes`: publish written instructions.
+    fn flush_code(&mut self, address: &Expr, count: &Expr) -> Result<(), String> {
+        let ty = self.expr(address)?;
+        if ty != Ty::Int {
+            return Err(format!(
+                "'make code ready' needs an address as a number, but this is {ty}"
+            ));
+        }
+        self.asm.push_reg(X0);
+        let ty = self.expr(count)?;
+        if ty != Ty::Int {
+            return Err(format!(
+                "'make code ready' needs a byte count as a number, but this is {ty}"
+            ));
+        }
+        self.asm.mov_reg_reg(X1, X0);
+        self.asm.pop_reg(X0);
+        self.asm.bl_label("flush_code");
+        Ok(())
+    }
+
+    /// `set byte at ADDRESS to VALUE`: one byte store into mapped memory.
+    fn set_byte(&mut self, address: &Expr, value: &Expr) -> Result<(), String> {
+        let ty = self.expr(address)?;
+        if ty != Ty::Int {
+            return Err(format!(
+                "'set byte' needs an address as a number, but this is {ty}"
+            ));
+        }
+        self.asm.push_reg(X0);
+        let ty = self.expr(value)?;
+        if ty != Ty::Int {
+            return Err(format!(
+                "'set byte' needs a byte value as a number, but this is {ty}"
+            ));
+        }
+        self.asm.pop_reg(X1);
+        self.asm.strb(X0, X1, 0);
+        Ok(())
+    }
+
+    /// `call foreign ADDRESS with ...`: call native code with up to six
+    /// numbers, using the platform's C calling convention.
+    fn call_foreign(&mut self, address: &Expr, args: &[Expr]) -> Result<Ty, String> {
+        if args.len() > 6 {
+            return Err("a foreign call can pass at most 6 numbers".to_string());
+        }
+        if self.target.is_windows() {
+            let error = self.intern("burnt: foreign calls are not supported on Windows yet\n");
+            self.asm.mov_abs(X0, error);
+            self.asm.b_label("runtime_fail");
+            return Ok(Ty::Int);
+        }
+        let ty = self.expr(address)?;
+        if ty != Ty::Int {
+            return Err(format!(
+                "'call foreign' needs an address as a number, but this is {ty}"
+            ));
+        }
+        self.asm.push_reg(X0);
+        let block = if args.is_empty() {
+            0
+        } else {
+            let block = ((args.len() * 8).div_ceil(16) * 16) as u32;
+            self.asm.sub_imm(SP, SP, block);
+            for (i, arg) in args.iter().enumerate() {
+                let ty = self.expr(arg)?;
+                if ty != Ty::Int {
+                    return Err(format!("'call foreign' passes numbers, but this is {ty}"));
+                }
+                self.asm.str(X0, SP, (i * 8) as u32);
+            }
+            block
+        };
+        self.asm.ldr(X9, SP, block);
+        for i in 0..args.len() {
+            self.asm.ldr(i as u8, SP, (i * 8) as u32);
+        }
+        self.asm.call_foreign(X9, args.len());
+        if block > 0 {
+            self.asm.add_imm(SP, SP, block);
+        }
+        self.asm.pop_reg(X9);
+        Ok(Ty::Int)
     }
 
     /// `read_up_to`: X0 = descriptor, X1 = byte limit. Gives back at most that

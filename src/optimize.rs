@@ -143,6 +143,12 @@ fn fold_expr(expr: Expr, stats: &mut Stats) -> Expr {
             socket: Box::new(fold_expr(*socket, stats)),
             count: Box::new(fold_expr(*count, stats)),
         },
+        Expr::MapCode(count) => Expr::MapCode(Box::new(fold_expr(*count, stats))),
+        Expr::ByteAt(address) => Expr::ByteAt(Box::new(fold_expr(*address, stats))),
+        Expr::CallForeign { address, args } => Expr::CallForeign {
+            address: Box::new(fold_expr(*address, stats)),
+            args: args.into_iter().map(|a| fold_expr(a, stats)).collect(),
+        },
         Expr::GuiWindow {
             title,
             width,
@@ -352,6 +358,24 @@ fn optimize_stmt(stmt: Stmt, stats: &mut Stats) -> Stmt {
         },
         Stmt::Close { socket, line } => Stmt::Close {
             socket: fold_expr(socket, stats),
+            line,
+        },
+        Stmt::SetByte {
+            address,
+            value,
+            line,
+        } => Stmt::SetByte {
+            address: fold_expr(address, stats),
+            value: fold_expr(value, stats),
+            line,
+        },
+        Stmt::FlushCode {
+            address,
+            count,
+            line,
+        } => Stmt::FlushCode {
+            address: fold_expr(address, stats),
+            count: fold_expr(count, stats),
             line,
         },
         Stmt::RawTerminal { on, line } => Stmt::RawTerminal { on, line },

@@ -332,6 +332,31 @@ impl Asm {
         self.emit(0xD63F_0000 | ((reg as u32) << 5));
     }
 
+    /// Call native code. The AArch64 C ABI takes arguments in X0..X7, which
+    /// is already where the code generator leaves them.
+    pub fn call_foreign(&mut self, address: u8, _arg_count: usize) {
+        self.call_reg(address);
+    }
+
+    /// `dc cvau, reg` — clean the data cache to the point of unification.
+    pub fn dc_cvau(&mut self, reg: u8) {
+        self.emit(0xD50B_7B20 | reg as u32);
+    }
+
+    /// `ic ivau, reg` — invalidate the instruction cache by address.
+    pub fn ic_ivau(&mut self, reg: u8) {
+        self.emit(0xD50B_7520 | reg as u32);
+    }
+
+    /// `dsb ish` and `isb`, so the new instructions are visible.
+    pub fn dsb_ish(&mut self) {
+        self.emit(0xD503_3B9F);
+    }
+
+    pub fn isb(&mut self) {
+        self.emit(0xD503_3FDF);
+    }
+
     pub fn bcond_label(&mut self, cond: u8, label: &str) {
         self.branch(0x5400_0000 | cond as u32, label);
     }

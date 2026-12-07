@@ -523,7 +523,8 @@ The checkout ships Rusk libraries under `ruskmods/`: focused generic modules
 and the
 `installwork/` and `npmwork/` installer frameworks. The `rusklib/` folder adds
 system/IO helpers (`http`, `cache`, `database`, `fs_fast`, `platform`, `term`,
-`bench`, `clock`, `env`, `io`, `rsktrace`), higher-level file helpers, the
+`bench`, `clock`, `env`, `io`, `rsktrace`, `cffi`, `rskffi`), higher-level file
+helpers, the
 `wheat` terminal UI
 library, and a bundle that imports everything. The root-level
 [`wheat/`](wheat/) folder is a signpost to [`rusklib/wheat/`](rusklib/wheat/).

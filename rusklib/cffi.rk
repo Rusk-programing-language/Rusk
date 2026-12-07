@@ -1,0 +1,2 @@
+# cffi.rk — compatibility shim for rusklib/cffi/cffi.rk.
+import "cffi/cffi"

@@ -2023,6 +2023,40 @@ fn the_encoding_and_diff_modules_run_together() {
 }
 
 #[test]
+fn native_calls_run_written_code() {
+    if cfg!(windows) {
+        // Reserving executable memory is Linux-only for now.
+        return;
+    }
+    let (stub0, stub1, first_byte) = if cfg!(target_arch = "aarch64") {
+        (
+            "[64, 5, 128, 82, 192, 3, 95, 214]",
+            "[0, 4, 0, 17, 192, 3, 95, 214]",
+            64,
+        )
+    } else {
+        ("[184, 42, 0, 0, 0, 195]", "[141, 71, 1, 195]", 184)
+    };
+    let src = format!(
+        "import \"rskffi\"\n\
+         let code be rskffi_reserve with 16\n\
+         say code is more than 0\n\
+         rskffi_write with code and {stub0}\n\
+         rskffi_ready with code and 16\n\
+         say rskffi_byte with code\n\
+         say rskffi_call with code and (an empty list of numbers)\n\
+         let one be rskffi_reserve with 16\n\
+         rskffi_write with one and {stub1}\n\
+         rskffi_ready with one and 16\n\
+         say rskffi_call with one and [41]\n"
+    );
+    let (stdout, stderr, code) = run_full("native_calls", &src);
+    assert_eq!(stdout, format!("true\n{first_byte}\n42\n42\n"));
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn the_buffer_and_trace_modules_run_together() {
     let src = concat!(
         "import \"buffer\"\n",

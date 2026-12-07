@@ -515,6 +515,20 @@ impl Parser {
                 self.end_of_line()?;
                 return Ok(Stmt::Expr(value, line));
             }
+            if self.eat_word("code") {
+                self.need_word("ready", "after 'make code',")?;
+                self.need_word("at", "after 'make code ready',")?;
+                let address = self.expr(false)?;
+                self.need_word("for", "after the address in 'make code ready',")?;
+                let count = self.expr(true)?;
+                self.eat_word("bytes");
+                self.end_of_line()?;
+                return Ok(Stmt::FlushCode {
+                    address,
+                    count,
+                    line,
+                });
+            }
             self.need_word("directory", "after 'make',")?;
             let path = self.expr(true)?;
             self.end_of_line()?;
@@ -688,6 +702,18 @@ impl Parser {
                 return Ok(Stmt::GuiSetText {
                     control,
                     text,
+                    line,
+                });
+            }
+            if self.eat_word("byte") {
+                self.need_word("at", "after 'set byte',")?;
+                let address = self.expr(false)?;
+                self.need_word("to", "after the address in 'set byte',")?;
+                let value = self.expr(true)?;
+                self.end_of_line()?;
+                return Ok(Stmt::SetByte {
+                    address,
+                    value,
                     line,
                 });
             }
@@ -1312,6 +1338,31 @@ impl Parser {
                     let name = self.qualified_name("after 'the function'")?;
                     return Ok(Expr::FuncRef(name));
                 }
+                if word == "call" && matches!(self.peek_at(1), Tok::Ident(s) if s == "foreign") {
+                    self.bump(); // "call"
+                    self.bump(); // "foreign"
+                                 // A name must not swallow the following `with` as its own
+                                 // call, so parse the address like a call target.
+                    let address =
+                        if matches!(self.peek(), Tok::Ident(_)) || self.peek() == &Tok::LParen {
+                            self.call_target()?
+                        } else {
+                            self.primary()?
+                        };
+                    let mut args = Vec::new();
+                    if self.eat_word("with") {
+                        loop {
+                            args.push(self.expr(false)?);
+                            if !self.eat_word("and") {
+                                break;
+                            }
+                        }
+                    }
+                    return Ok(Expr::CallForeign {
+                        address: Box::new(address),
+                        args,
+                    });
+                }
                 if word == "call"
                     && (matches!(self.peek_at(1), Tok::Ident(s) if s != "with")
                         || self.peek_at(1) == &Tok::LParen)
@@ -1476,6 +1527,20 @@ impl Parser {
                     self.bump(); // "command"
                     let command = self.expr(true)?;
                     return Ok(Expr::RunCommand(Box::new(command)));
+                }
+                if word == "byte" && matches!(self.peek_at(1), Tok::Ident(s) if s == "at") {
+                    self.bump(); // "byte"
+                    self.bump(); // "at"
+                    let address = self.primary()?;
+                    return Ok(Expr::ByteAt(Box::new(address)));
+                }
+                if word == "reserve" {
+                    self.bump(); // "reserve"
+                    let count = self.expr(true)?;
+                    self.need_word("bytes", "after the size in 'reserve',")?;
+                    self.need_word("of", "after the size in 'reserve ... bytes',")?;
+                    self.need_word("code", "after 'reserve ... bytes of',")?;
+                    return Ok(Expr::MapCode(Box::new(count)));
                 }
                 if word == "copy" && matches!(self.peek_at(1), Tok::Ident(s) if s == "of") {
                     self.bump(); // "copy"

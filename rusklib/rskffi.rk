@@ -1,0 +1,2 @@
+# rskffi.rk — compatibility shim for rusklib/rskffi/rskffi.rk.
+import "rskffi/rskffi"

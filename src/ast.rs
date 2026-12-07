@@ -338,6 +338,15 @@ pub enum Expr {
         socket: Box<Expr>,
         count: Box<Expr>,
     },
+    /// `reserve N bytes of code` — executable memory, or 0 when unavailable.
+    MapCode(Box<Expr>),
+    /// `byte at ADDRESS` — one byte of memory, as a number.
+    ByteAt(Box<Expr>),
+    /// `call foreign ADDRESS with A and B` — call native code at an address.
+    CallForeign {
+        address: Box<Expr>,
+        args: Vec<Expr>,
+    },
     /// `read key` — one byte from standard input as text.
     ReadKey,
     /// `make simple window titled TITLE wide W high H` — a native window.
@@ -484,6 +493,18 @@ pub enum Stmt {
         on: bool,
         line: usize,
     },
+    /// `set byte at ADDRESS to VALUE`.
+    SetByte {
+        address: Expr,
+        value: Expr,
+        line: usize,
+    },
+    /// `make code ready at ADDRESS for N bytes` — flush the instruction cache.
+    FlushCode {
+        address: Expr,
+        count: Expr,
+        line: usize,
+    },
     /// `show simple window WINDOW` — show the window and its controls.
     GuiShow(Expr, usize),
     /// `set simple text of CONTROL to TEXT`.
@@ -621,6 +642,8 @@ fn collect_free_expr(
         | Expr::Listen(inner)
         | Expr::Accept(inner)
         | Expr::ReadFrom { socket: inner, .. }
+        | Expr::MapCode(inner)
+        | Expr::ByteAt(inner)
         | Expr::Unary(_, inner) => collect_free_expr(inner, bound, free, seen),
         Expr::Letter(a, b)
         | Expr::Item(a, b)
@@ -641,6 +664,12 @@ fn collect_free_expr(
             collect_free_expr(text, bound, free, seen);
             collect_free_expr(from, bound, free, seen);
             collect_free_expr(to, bound, free, seen);
+        }
+        Expr::CallForeign { address, args } => {
+            collect_free_expr(address, bound, free, seen);
+            for arg in args {
+                collect_free_expr(arg, bound, free, seen);
+            }
         }
         Expr::GuiWindow {
             title,
@@ -765,6 +794,14 @@ fn collect_free_stmts(
             Stmt::Close { socket, .. } => {
                 collect_free_expr(socket, bound, free, seen);
             }
+            Stmt::SetByte { address, value, .. } => {
+                collect_free_expr(address, bound, free, seen);
+                collect_free_expr(value, bound, free, seen);
+            }
+            Stmt::FlushCode { address, count, .. } => {
+                collect_free_expr(address, bound, free, seen);
+                collect_free_expr(count, bound, free, seen);
+            }
             Stmt::RawTerminal { .. } => {}
             Stmt::GuiShow(expr, _) | Stmt::GuiMessage(expr, _) => {
                 collect_free_expr(expr, bound, free, seen)
@@ -835,6 +872,8 @@ impl Stmt {
             | Stmt::RenamePath { line, .. }
             | Stmt::Send { line, .. }
             | Stmt::Close { line, .. }
+            | Stmt::SetByte { line, .. }
+            | Stmt::FlushCode { line, .. }
             | Stmt::RawTerminal { line, .. }
             | Stmt::GuiShow(_, line)
             | Stmt::GuiSetText { line, .. }

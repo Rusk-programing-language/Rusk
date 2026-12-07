@@ -583,6 +583,20 @@ impl Session {
                 self.connections.remove(&socket);
                 Ok(Flow::Normal)
             }
+            Stmt::SetByte { address, value, .. } => {
+                let address = self.eval_int(address, env)?;
+                let value = self.eval_int(value, env)?;
+                if address > 0 {
+                    // The language lets a program write to a raw address; the
+                    // interactive session follows the same rule.
+                    unsafe {
+                        (address as *mut u8).write(value as u8);
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            // The interactive session has no executable mappings to flush.
+            Stmt::FlushCode { .. } => Ok(Flow::Normal),
             Stmt::GuiShow(window, _) => {
                 let _ = self.eval_int(window, env)?;
                 Ok(Flow::Normal)
@@ -1176,6 +1190,60 @@ impl Session {
                 }
                 out.truncate(read);
                 Ok(Value::Str(out))
+            }
+            // The interactive session cannot map executable memory, so these
+            // two are best-effort: a call only works on an address that is
+            // already executable, and reserving code gives back 0.
+            Expr::MapCode(_) => Ok(Value::Int(0)),
+            Expr::ByteAt(address) => {
+                let address = self.eval_int(address, env)?;
+                if address <= 0 {
+                    return Ok(Value::Int(0));
+                }
+                let value = unsafe { (address as *const u8).read() };
+                Ok(Value::Int(i64::from(value)))
+            }
+            Expr::CallForeign { address, args } => {
+                let address = self.eval_int(address, env)?;
+                let mut values = Vec::new();
+                for arg in args {
+                    values.push(self.eval_int(arg, env)?);
+                }
+                if address <= 0 {
+                    return Ok(Value::Int(-1));
+                }
+                let entry = address as usize;
+                let result = unsafe {
+                    match values.len() {
+                        0 => std::mem::transmute::<usize, extern "C" fn() -> i64>(entry)(),
+                        1 => std::mem::transmute::<usize, extern "C" fn(i64) -> i64>(entry)(
+                            values[0],
+                        ),
+                        2 => std::mem::transmute::<usize, extern "C" fn(i64, i64) -> i64>(entry)(
+                            values[0], values[1],
+                        ),
+                        3 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64) -> i64>(
+                            entry,
+                        )(values[0], values[1], values[2]),
+                        4 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64) -> i64>(
+                            entry,
+                        )(values[0], values[1], values[2], values[3]),
+                        5 => std::mem::transmute::<
+                            usize,
+                            extern "C" fn(i64, i64, i64, i64, i64) -> i64,
+                        >(entry)(
+                            values[0], values[1], values[2], values[3], values[4],
+                        ),
+                        6 => std::mem::transmute::<
+                            usize,
+                            extern "C" fn(i64, i64, i64, i64, i64, i64) -> i64,
+                        >(entry)(
+                            values[0], values[1], values[2], values[3], values[4], values[5],
+                        ),
+                        _ => -1,
+                    }
+                };
+                Ok(Value::Int(result))
             }
             Expr::ReadKey => Ok(Value::Str(read_stdin_byte()?)),
             Expr::GuiWindow {
