@@ -1,6 +1,6 @@
 [package]
 name = "rusk"
-version = "1.2.8"
+version = "1.2.9"
 edition = "2021"
 description = "Rusk — an English-like language that bakes ahead of time"
 license = "MIT"
