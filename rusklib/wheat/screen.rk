@@ -1,0 +1,179 @@
+# screen.rk — a text grid with double buffering and line diffs.
+#
+# A screen is a list of text rows, each the same display width. Widgets draw
+# into it by position, and the terminal only receives the rows that changed
+# between two screens:
+#
+#     let old be wheat_screen_new with 40 and 10
+#     let new be old
+#     set new to wheat_screen_put with new and 2 and 3 and "hello"
+#     write (wheat_screen_diff with old and new) to file "/dev/stdout"
+#
+# Rows are plain text: the library positions and composes characters, and a
+# caller that wants colour can style a whole row or region afterwards. Keeping
+# rows plain is what makes a byte-for-a-cell splice exact even when the row
+# holds wheat's three-byte box glyphs.
+
+import "text"
+import "box"
+import "console"
+
+# True when `candidate` is one of wheat's three-byte drawing glyphs.
+to wheat_screen_is_glyph with candidate as view of text:
+    for each glyph in (wheat_text_glyphs):
+        if candidate is glyph:
+            give back true
+    give back false
+
+# Drop `columns` display cells from the front of plain text.
+to wheat_screen_drop with s as view of text and columns as number:
+    let i be 1
+    let left be columns
+    let n be length of s
+    while i is at most n and left is more than 0:
+        if i + 2 is at most n and (wheat_screen_is_glyph with (part i to (i + 2) of s)):
+            set i to i + 3
+        otherwise:
+            set i to i + 1
+        set left to left - 1
+    if i is more than n:
+        give back ""
+    give back part i to n of s
+
+# A screen of `width` by `height` spaces.
+to wheat_screen_new with width as number and height as number:
+    let out be an empty list of text
+    let w be width
+    if w is less than 0:
+        set w to 0
+    let row be text_repeat with " " and w
+    let i be 1
+    while i is at most height:
+        add copy of row to out
+        set i to i + 1
+    give back out
+
+# The width of a screen, from its first row.
+to wheat_screen_width with screen as view of a list of text:
+    if length of screen is 0:
+        give back 0
+    give back wheat_text_width with (item 1 of screen)
+
+# The height of a screen.
+to wheat_screen_height with screen as view of a list of text:
+    give back length of screen
+
+# Put `body` at column `x` of one row, clipping both sides to the row width.
+to wheat_screen_put_line with row as view of text and x as number and body as view of text:
+    let width be wheat_text_width with row
+    let column be x
+    if column is less than 1:
+        set column to 1
+    if column is more than width + 1:
+        set column to width + 1
+    let left_width be column - 1
+    let left be wheat_text_crop with row and left_width
+    if (wheat_text_width with left) is less than left_width:
+        set left to wheat_text_pad_right with left and left_width
+    let room be width - left_width
+    let clipped be wheat_text_crop with body and room
+    let right be wheat_screen_drop with (wheat_screen_drop with row and left_width) and (wheat_text_width with clipped)
+    let out be left + clipped + right
+    give back wheat_text_crop with (wheat_text_pad_right with out and width) and width
+
+# Draw `body` at `x`, `y`. Newlines in the body write further rows.
+to wheat_screen_put with screen as a list of text and x as number and y as number and body as view of text:
+    let lines be wheat_text_lines with body
+    let i be 1
+    while i is at most length of lines:
+        let row be y + i - 1
+        if row is at least 1 and row is at most length of screen:
+            let current be item row of screen
+            set item row of screen to (wheat_screen_put_line with current and x and (item i of lines))
+        set i to i + 1
+    give back screen
+
+# Fill a rectangle with `body`, repeated and cropped as needed.
+to wheat_screen_fill with screen as a list of text and x as number and y as number and width as number and height as number and body as view of text:
+    let fill be copy of body
+    if fill is "":
+        set fill to " "
+    let line be wheat_text_crop with (text_repeat with fill and width) and width
+    let row be y
+    while row is less than y + height:
+        set screen to wheat_screen_put with screen and x and row and line
+        set row to row + 1
+    give back screen
+
+# A horizontal line of `count` cells.
+to wheat_screen_hline with screen as a list of text and x as number and y as number and count as number and ch as view of text:
+    give back wheat_screen_put with screen and x and y and (text_repeat with ch and count)
+
+# A vertical line of `count` cells.
+to wheat_screen_vline with screen as a list of text and x as number and y as number and count as number and ch as view of text:
+    let row be y
+    while row is less than y + count:
+        set screen to wheat_screen_put with screen and x and row and ch
+        set row to row + 1
+    give back screen
+
+# A frame of `width` by `height` in the named box style.
+to wheat_screen_box with screen as a list of text and x as number and y as number and width as number and height as number and kind as view of text:
+    if width is less than 2 or height is less than 2:
+        give back screen
+    let chars be wheat_box_chars with kind
+    let top_left be item 1 of chars
+    let top_right be item 2 of chars
+    let bottom_left be item 3 of chars
+    let bottom_right be item 4 of chars
+    let horizontal be item 5 of chars
+    let vertical be item 6 of chars
+    if horizontal is "":
+        give back screen
+    set screen to wheat_screen_put with screen and x and y and top_left
+    set screen to wheat_screen_hline with screen and (x + 1) and y and (width - 2) and horizontal
+    set screen to wheat_screen_put with screen and (x + width - 1) and y and top_right
+    set screen to wheat_screen_vline with screen and x and (y + 1) and (height - 2) and vertical
+    set screen to wheat_screen_vline with screen and (x + width - 1) and (y + 1) and (height - 2) and vertical
+    set screen to wheat_screen_put with screen and x and (y + height - 1) and bottom_left
+    set screen to wheat_screen_hline with screen and (x + 1) and (y + height - 1) and (width - 2) and horizontal
+    set screen to wheat_screen_put with screen and (x + width - 1) and (y + height - 1) and bottom_right
+    give back screen
+
+# Blank every row, keeping the size.
+to wheat_screen_clear with screen as a list of text:
+    let width be wheat_screen_width with screen
+    let row be 1
+    while row is at most length of screen:
+        set item row of screen to (text_repeat with " " and width)
+        set row to row + 1
+    give back screen
+
+# Copy the old screen into a new size, cropping or padding as needed.
+to wheat_screen_resize with screen as view of a list of text and width as number and height as number:
+    let out be wheat_screen_new with width and height
+    let i be 1
+    while i is at most height and i is at most length of screen:
+        let row be item i of screen
+        set item i of out to (wheat_text_crop with (wheat_text_pad_right with row and width) and width)
+        set i to i + 1
+    give back out
+
+# The whole screen as text, one row per line.
+to wheat_screen_text with screen as view of a list of text:
+    give back wheat_text_join with screen and "\n"
+
+# The escape sequence that turns `previous` into `next`: only changed rows are
+# sent, each after an absolute cursor move.
+to wheat_screen_diff with previous as view of a list of text and next as view of a list of text:
+    let out be ""
+    let row be 1
+    while row is at most length of next:
+        let changed be row is more than length of previous
+        if not changed:
+            if (item row of previous) is not (item row of next):
+                set changed to true
+        if changed:
+            set out to out + (wheat_console_move_to with row and 1) + (item row of next)
+        set row to row + 1
+    give back out

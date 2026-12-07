@@ -1,0 +1,82 @@
+# scrollbar.rk — vertical and horizontal scroll indicators.
+#
+# A scrollbar is a track with a thumb. It is told how many things there are,
+# how tall the window is, and which item is first; it does not know what the
+# items are. Positions are 1-based, like every index in Rusk.
+#
+#     say wheat_scrollbar with 10 and 100 and 21
+#     █
+#     █
+#     │
+#     ...
+#
+# The thumb is at least one cell, grows with the visible fraction, and never
+# leaves the track. A total of zero fills the track, since there is nothing
+# to scroll.
+
+# Clamp `n` into `low..high`.
+to wheat_scrollbar_clamp with n as number and low as number and high as number:
+    if n is less than low:
+        give back low
+    if n is more than high:
+        give back high
+    give back n
+
+# `[start, size]` of the thumb for a track of `height` cells, `total` items,
+# and `position` as the first visible item.
+to wheat_scrollbar_thumb with height as number and total as number and position as number:
+    if height is at most 0:
+        give back [1, 0]
+    if total is at most 0 or total is at most height:
+        give back [1, height]
+    let size be height * height / total
+    if size is less than 1:
+        set size to 1
+    let first be wheat_scrollbar_clamp with position and 1 and total
+    let start be (first - 1) * height / total + 1
+    if start + size - 1 is more than height:
+        set start to height - size + 1
+    set start to wheat_scrollbar_clamp with start and 1 and height
+    give back [start, size]
+
+# The `height` lines of a vertical scrollbar.
+to wheat_scrollbar_lines with height as number and total as number and position as number:
+    let out be an empty list of text
+    let thumb be wheat_scrollbar_thumb with height and total and position
+    let start be item 1 of thumb
+    let size be item 2 of thumb
+    let i be 1
+    while i is at most height:
+        if i is at least start and i is less than start + size:
+            add "█" to out
+        otherwise:
+            add "│" to out
+        set i to i + 1
+    give back out
+
+# A vertical scrollbar as one text block.
+to wheat_scrollbar with height as number and total as number and position as number:
+    let out be wheat_scrollbar_lines with height and total and position
+    if length of out is 0:
+        give back ""
+    let body be item 1 of out
+    let i be 2
+    while i is at most length of out:
+        set body to body + "\n" + (item i of out)
+        set i to i + 1
+    give back body
+
+# A horizontal scrollbar of `width` cells.
+to wheat_scrollbar_horizontal with width as number and total as number and position as number:
+    let out be wheat_scrollbar_lines with width and total and position
+    let body be ""
+    for each cell in out:
+        if cell is "█":
+            set body to body + "█"
+        otherwise:
+            set body to body + "─"
+    give back body
+
+# True when the full content fits and no scrolling is needed.
+to wheat_scrollbar_fits with height as number and total as number:
+    give back total is at most height

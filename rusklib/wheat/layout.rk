@@ -227,6 +227,67 @@ to wheat_text_trim_end_lines with body as view of text:
         set i to i + 1
     give back wheat_text_join with out and "\n"
 
+# Resolve flexible size constraints against `total` cells. Each constraint is
+# `[kind, value]` with kind one of:
+#
+#     length   exactly value cells
+#     percent  value percent of total
+#     min      at least value cells
+#     max      at most value cells
+#     fill     share of whatever is left
+#
+#     wheat_layout_resolve with 80 and [["length", "20"], ["fill", "1"]]
+#     -> [20, 60]
+#
+# When the fixed sizes ask for more than `total`, every size is scaled down
+# proportionally. Leftover cells go to `fill` entries, or stay unused when
+# there are none.
+to wheat_layout_resolve with total as number and specs as view of a list of lists of text:
+    let sizes be an empty list of numbers
+    let sum be 0
+    for each spec in specs:
+        let kind be item 1 of spec
+        let value be 0
+        if length of spec is more than 1:
+            set value to wheat_text_to_number with (item 2 of spec)
+        if value is less than 0:
+            set value to 0
+        let size be value
+        if kind is "percent":
+            set size to total * value / 100
+        if kind is "fill":
+            set size to 0
+        add size to sizes
+        set sum to sum + size
+    if sum is more than total and sum is more than 0:
+        let scaled be 0
+        let i be 1
+        while i is at most length of sizes:
+            set item i of sizes to (item i of sizes) * total / sum
+            set scaled to scaled + (item i of sizes)
+            set i to i + 1
+        if scaled is less than total and length of sizes is more than 0:
+            let last be length of sizes
+            set item last of sizes to (item last of sizes) + (total - scaled)
+        give back sizes
+    let fills be 0
+    for each spec in specs:
+        if (item 1 of spec) is "fill":
+            set fills to fills + 1
+    if fills is more than 0 and sum is less than total:
+        let extra be total - sum
+        let share be extra / fills
+        let last_fill be 0
+        let j be 1
+        while j is at most length of sizes:
+            if (item 1 of (item j of specs)) is "fill":
+                set item j of sizes to (item j of sizes) + share
+                set last_fill to j
+            set j to j + 1
+        if last_fill is more than 0:
+            set item last_fill of sizes to (item last_fill of sizes) + (extra - share * fills)
+    give back sizes
+
 # A page with a rule under the header, to show the composition.
 to wheat_layout_demo:
     let header be "wheat layout\n"

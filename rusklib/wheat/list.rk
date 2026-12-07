@@ -1,0 +1,93 @@
+# list.rk — a scrollable list with a selected row.
+#
+# A list is data plus a window: the items, a 1-based selection, and how many
+# rows fit. The window follows the selection, so the selected item stays
+# visible whether it is near the top, the middle, or the end.
+#
+#     wheat_list with ["alpha", "beta", "gamma"] and 2 and 2
+#       beta
+#     > gamma
+#
+# The selection is clamped into the list. A height of zero or less renders
+# nothing, which makes a list easy to place inside a measured panel.
+
+import "text"
+import "style"
+
+# The selection clamped into `1..count` (1 when the list is empty).
+to wheat_list_selected with count as number and selected as number:
+    if count is at most 0:
+        give back 1
+    if selected is less than 1:
+        give back 1
+    if selected is more than count:
+        give back count
+    give back selected
+
+# The first visible item, chosen so the selection is on screen.
+to wheat_list_start with count as number and selected as number and height as number:
+    if height is at most 0 or count is at most 0:
+        give back 1
+    let chosen be wheat_list_selected with count and selected
+    let half be height / 2
+    let start be chosen - half
+    if start is less than 1:
+        set start to 1
+    if start + height - 1 is more than count:
+        set start to count - height + 1
+    if start is less than 1:
+        set start to 1
+    give back start
+
+# The visible rows with a two-character marker, `> ` on the selected row.
+to wheat_list_lines with items as view of a list of text and selected as number and height as number:
+    let out be an empty list of text
+    if height is at most 0:
+        give back out
+    let count be length of items
+    let chosen be wheat_list_selected with count and selected
+    let start be wheat_list_start with count and chosen and height
+    let stop be start + height - 1
+    if stop is more than count:
+        set stop to count
+    let i be start
+    while i is at most stop:
+        if i is chosen:
+            add ("> " + (item i of items)) to out
+        otherwise:
+            add ("  " + (item i of items)) to out
+        set i to i + 1
+    give back out
+
+# The visible rows as one text block.
+to wheat_list with items as view of a list of text and selected as number and height as number:
+    give back wheat_text_join with (wheat_list_lines with items and selected and height) and "\n"
+
+# The visible rows with your own marker and styles.
+to wheat_list_styled with items as view of a list of text and selected as number and height as number and marker as view of text and selected_spec as view of text and plain_spec as view of text:
+    let out be an empty list of text
+    if height is at most 0:
+        give back ""
+    let count be length of items
+    let chosen be wheat_list_selected with count and selected
+    let start be wheat_list_start with count and chosen and height
+    let stop be start + height - 1
+    if stop is more than count:
+        set stop to count
+    let i be start
+    while i is at most stop:
+        if i is chosen:
+            add (wheat_style_apply with (marker + (item i of items)) and selected_spec) to out
+        otherwise:
+            add (wheat_style_apply with ("  " + (item i of items)) and plain_spec) to out
+        set i to i + 1
+    give back wheat_text_join with out and "\n"
+
+# Rows prefixed by 1-based numbers, with the selected row marked.
+to wheat_list_numbered with items as view of a list of text and selected as number and height as number:
+    let numbered be an empty list of text
+    let i be 1
+    while i is at most length of items:
+        add ((wheat_text_from_number with i) + ". " + (item i of items)) to numbered
+        set i to i + 1
+    give back wheat_list with numbered and selected and height

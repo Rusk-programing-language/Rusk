@@ -852,6 +852,11 @@ fn every_new_module_file_checks() {
         "rusklib/files/files.rk",
         "rusklib/files.rk",
         "rusklib/wheat/text.rk",
+        "rusklib/wheat/screen.rk",
+        "rusklib/wheat/list.rk",
+        "rusklib/wheat/tabs.rk",
+        "rusklib/wheat/scrollbar.rk",
+        "rusklib/wheat/chart.rk",
         "rusklib/rusklib.rk",
     ];
 

@@ -2058,6 +2058,54 @@ fn native_calls_run_written_code() {
 }
 
 #[test]
+fn the_wheat_layout_widgets_run_together() {
+    let src = concat!(
+        "import \"wheat/list\"\n",
+        "import \"wheat/tabs\"\n",
+        "import \"wheat/scrollbar\"\n",
+        "import \"wheat/chart\"\n",
+        "import \"wheat/screen\"\n",
+        "import \"wheat/layout\"\n",
+        "\n",
+        "say wheat_layout_resolve with 80 and [[\"length\", \"20\"], [\"fill\", \"1\"]]\n",
+        "say wheat_layout_resolve with 10 and [[\"length\", \"5\"], [\"length\", \"7\"]]\n",
+        "say wheat_list with [\"alpha\", \"beta\", \"gamma\", \"delta\"] and 3 and 2\n",
+        "say wheat_tabs with [\"one\", \"two\", \"three\"] and 2\n",
+        "say wheat_tabs_bar with [\"one\", \"two\", \"three\"] and 2\n",
+        "say wheat_scrollbar with 3 and 100 and 51\n",
+        "say wheat_chart_horizontal with [\"a\", \"b\"] and [3, 7] and 10\n",
+        "let old be wheat_screen_new with 6 and 2\n",
+        "let fresh be wheat_screen_put with (copy of old) and 1 and 1 and \"hi\"\n",
+        "say wheat_screen_text with fresh\n",
+        "say wheat_screen_width with fresh\n",
+        "say wheat_screen_height with fresh\n",
+    );
+    let (stdout, stderr, code) = run_full("wheat_widgets", src);
+    assert_eq!(
+        stdout,
+        concat!(
+            "[20, 60]\n",
+            "[4, 6]\n",
+            "  beta\n",
+            "> gamma\n",
+            "one [two] three\n",
+            "one │ [two] │ three\n",
+            "│\n",
+            "█\n",
+            "│\n",
+            "a ████ 3\n",
+            "b ██████████ 7\n",
+            "hi    \n",
+            "      \n",
+            "6\n",
+            "2\n",
+        )
+    );
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn the_buffer_and_trace_modules_run_together() {
     let src = concat!(
         "import \"buffer\"\n",

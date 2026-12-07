@@ -155,7 +155,8 @@ crops cells; `wheat_table_aligned` takes one alignment per column;
 Stacks blocks with gaps, splits a block after a line or a display column,
 centres or right-aligns a block, stretches it to a rectangle, cuts it into
 roughly equal pieces, and builds a header / body / footer page of a fixed width
-and height.
+and height. `wheat_layout_resolve` distributes a total size across constraints
+(`length`, `percent`, `min`, `max`, `fill`), the way a TUI layout engine does.
 
 ### `theme.rk` — named styles
 
@@ -190,6 +191,46 @@ Menus with a pointer, checklists, prompt and secret lines, a status bar, a
 dialog, a full frame, screen clear/refresh helpers, a keymap table, and a
 banner. These build strings; pairing them with `console.rk` and `keys.rk` is up
 to the program.
+
+### `screen.rk` — a buffered text grid
+
+A screen is a list of plain-text rows of equal width. Draw into it with
+`wheat_screen_put`, `wheat_screen_fill`, `wheat_screen_hline`,
+`wheat_screen_vline`, and `wheat_screen_box`; `wheat_screen_diff` compares two
+screens and returns only the escape sequences and rows that changed, the way a
+full-screen program redraws. `wheat_screen_resize` copies the old contents into
+a new size, and `wheat_screen_text` turns a screen into a printable block.
+Rows are plain text so a splice is exact even with wheat's three-byte glyphs;
+style a row afterwards if you need colour.
+
+### `list.rk` — a scrollable selection
+
+Turns a list of items, a 1-based selection, and a height into visible rows.
+The window follows the selection, so it stays on screen at the top, middle, or
+end. `wheat_list_lines` returns the rows, `wheat_list` joins them,
+`wheat_list_styled` takes marker and style specs, and `wheat_list_numbered`
+adds numbers.
+
+### `tabs.rk` — a tab strip
+
+`wheat_tabs` renders labels with the active one in brackets, `wheat_tabs_bar`
+puts `│` between them, `wheat_tabs_styled` applies styles, and
+`wheat_tabs_fitted` pads or crops to an exact width.
+
+### `scrollbar.rk` — position indicators
+
+`wheat_scrollbar` draws a vertical track with a proportional thumb for a
+window height, total item count, and first visible item.
+`wheat_scrollbar_horizontal` does the same across a width,
+`wheat_scrollbar_thumb` returns the thumb's `[start, size]`, and
+`wheat_scrollbar_fits` says when no scrolling is needed.
+
+### `chart.rk` — bar charts
+
+`wheat_chart_bars` draws vertical columns scaled to the largest value, using
+partial block glyphs at the top of each bar. `wheat_chart_horizontal` draws one
+labelled bar per value, and `wheat_chart_max` / `wheat_chart_min` expose the
+scaling values.
 
 ### `wheat.rk` — the bundle
 

@@ -25,6 +25,11 @@
 #     console   terminal size, escape sequences, printing, rules
 #     keys      key names and escape sequences from `read key`
 #     app       menus, checklists, dialogs, frames, status bars
+#     screen    a buffered text grid with line diffs
+#     list      a scrollable selection list
+#     tabs      tab strips
+#     scrollbar vertical and horizontal position indicators
+#     chart     vertical and horizontal bar charts
 #
 # wheat does not guess whether stdout is a terminal. Color output follows
 # `WHEAT_COLOR`, `NO_COLOR`, and `TERM` (see color.rk); cursor moves are just
@@ -45,3 +50,8 @@ import "theme"
 import "console"
 import "keys"
 import "app"
+import "screen"
+import "list"
+import "tabs"
+import "scrollbar"
+import "chart"

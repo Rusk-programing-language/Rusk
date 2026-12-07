@@ -1,0 +1,63 @@
+# tabs.rk — a horizontal strip of named tabs.
+#
+#     wheat_tabs with ["one", "two", "three"] and 2
+#     one [two] three
+#
+# The active tab is 1-based and clamped. Tabs are ordinary text, so they sit
+# inside a panel or a header line like anything else.
+
+import "text"
+import "style"
+
+# The active tab clamped into `1..count` (1 when there are no tabs).
+to wheat_tabs_active with count as number and active as number:
+    if count is at most 0:
+        give back 1
+    if active is less than 1:
+        give back 1
+    if active is more than count:
+        give back count
+    give back active
+
+# Labels in a row, with the active one in square brackets.
+to wheat_tabs with labels as view of a list of text and active as number:
+    let out be an empty list of text
+    let chosen be wheat_tabs_active with (length of labels) and active
+    let i be 1
+    while i is at most length of labels:
+        if i is chosen:
+            add ("[" + (item i of labels) + "]") to out
+        otherwise:
+            add (item i of labels) to out
+        set i to i + 1
+    give back wheat_text_join with out and " "
+
+# A separator between tabs, as in `one │ two │ three`.
+to wheat_tabs_bar with labels as view of a list of text and active as number:
+    let out be an empty list of text
+    let chosen be wheat_tabs_active with (length of labels) and active
+    let i be 1
+    while i is at most length of labels:
+        if i is chosen:
+            add ("[" + (item i of labels) + "]") to out
+        otherwise:
+            add (item i of labels) to out
+        set i to i + 1
+    give back wheat_text_join with out and " │ "
+
+# The active tab styled and the rest plain.
+to wheat_tabs_styled with labels as view of a list of text and active as number and active_spec as view of text and plain_spec as view of text:
+    let out be an empty list of text
+    let chosen be wheat_tabs_active with (length of labels) and active
+    let i be 1
+    while i is at most length of labels:
+        if i is chosen:
+            add (wheat_style_apply with ("[" + (item i of labels) + "]") and active_spec) to out
+        otherwise:
+            add (wheat_style_apply with (item i of labels) and plain_spec) to out
+        set i to i + 1
+    give back wheat_text_join with out and " "
+
+# A tab strip padded or cropped to exactly `width` display cells.
+to wheat_tabs_fitted with labels as view of a list of text and active as number and width as number:
+    give back wheat_text_crop with (wheat_text_pad_right with (wheat_tabs with labels and active) and width) and width

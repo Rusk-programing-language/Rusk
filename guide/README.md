@@ -1692,7 +1692,9 @@ say wheat_bar_labelled with "build" and 5 and 20 and 40
 
 `WHEAT_COLOR=none` turns escape codes off, and `standard`, `256`, and
 `truecolor` choose a colour depth. The same code renders in a pipe with colour
-disabled, which is handy for logs and tests.
+disabled, which is handy for logs and tests. The library also has a buffered
+`screen` grid with line diffs, a scrollable `list`, `tabs`, `scrollbar` and
+`chart` widgets, and a `layout` constraint resolver for building whole screens.
 
 ### simple
 

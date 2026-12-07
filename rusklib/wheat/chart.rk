@@ -1,0 +1,98 @@
+# chart.rk — small text charts.
+#
+# Values are whole numbers. A chart scales them against the largest value, so
+# `wheat_chart_bars with [1, 2, 4] and 24 and 6` draws a three-column bar
+# chart where the tallest bar is six rows. The top of a bar uses the partial
+# block glyphs, so short values still show up in a tall chart.
+#
+#     say wheat_chart_bars with [3, 7, 2] and 12 and 4
+#
+# Horizontal charts keep their labels:
+#
+#     say wheat_chart_horizontal with ["a", "b"] and [3, 7] and 20
+
+import "text"
+import "measure"
+
+# The largest value, or 1 when the list is empty or every value is at most 0.
+to wheat_chart_max with values as view of a list of numbers:
+    let top be 0
+    for each value in values:
+        if value is more than top:
+            set top to value
+    if top is at most 0:
+        give back 1
+    give back top
+
+# The lowest value, or 0 when the list is empty.
+to wheat_chart_min with values as view of a list of numbers:
+    if length of values is 0:
+        give back 0
+    let low be item 1 of values
+    for each value in values:
+        if value is less than low:
+            set low to value
+    give back low
+
+# The eight partial block glyphs, from one eighth to a full cell.
+to wheat_chart_blocks:
+    give back ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
+
+# Vertical bars, one column per value. Each column is at least one cell wide
+# and the whole chart is at most `width` cells wide.
+to wheat_chart_bars with values as view of a list of numbers and width as number and height as number:
+    let count be length of values
+    if count is 0 or width is at most 0 or height is at most 0:
+        give back ""
+    let column be width / count
+    if column is less than 1:
+        set column to 1
+    let top be wheat_chart_max with values
+    let blocks be wheat_chart_blocks
+    let out be an empty list of text
+    let row be height
+    while row is at least 1:
+        let line be ""
+        for each value in values:
+            let scaled be value * height * 8 / top
+            let full be scaled / 8
+            let rest be scaled - full * 8
+            let cell be " "
+            if row is at most full:
+                set cell to "█"
+            otherwise if row is full + 1 and rest is more than 0:
+                set cell to (item rest of blocks)
+            set line to line + (wheat_text_pad_right with cell and column)
+        add line to out
+        set row to row - 1
+    give back wheat_text_join with out and "\n"
+
+# One labelled horizontal bar per value:
+#
+#     a ███████ 3
+#     b █████████████████ 7
+to wheat_chart_horizontal with labels as view of a list of text and values as view of a list of numbers and width as number:
+    let count be length of values
+    if count is 0 or width is at most 0:
+        give back ""
+    let label_width be 0
+    for each label in labels:
+        if (wheat_text_width with label) is more than label_width:
+            set label_width to wheat_text_width with label
+    let top be wheat_chart_max with values
+    let out be an empty list of text
+    let i be 1
+    while i is at most count:
+        let label be ""
+        if i is at most length of labels:
+            set label to item i of labels
+        let value be item i of values
+        let cells be value * width / top
+        if cells is less than 0:
+            set cells to 0
+        let line be (wheat_text_pad_right with label and label_width) + " "
+        set line to line + (text_repeat with "█" and cells)
+        set line to line + " " + (wheat_text_from_number with value)
+        add line to out
+        set i to i + 1
+    give back wheat_text_join with out and "\n"
