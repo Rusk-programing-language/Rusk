@@ -25,9 +25,11 @@ query handling, placeholder rendering, and line comparisons. v1.2.9 adds
 `wait for` and `read up to` for non-blocking I/O, plus the `buffer`, `io`,
 and `rsktrace` modules. v1.3.0 adds native calls with `reserve`, `set
 byte`, `byte at`, `make code ready`, and `call foreign`, plus the `cffi`
-and `rskffi` libraries.
+and `rskffi` libraries. v1.3.1 expands the `wheat` terminal library with a
+buffered screen grid, list, tabs, scrollbar, and chart widgets, and a
+layout constraint resolver.
 
-This guide is for v1.3.0. For the exact language rules, see
+This guide is for v1.3.1. For the exact language rules, see
 [`docs/SPEC.md`](../docs/SPEC.md). For a quick overview, see the
 [`README`](../README.md).
 
@@ -229,7 +231,7 @@ Check the version:
 
 ```console
 $ rusk version
-rusk 1.3.0 — code, baked ahead of time
+rusk 1.3.1 — code, baked ahead of time
 ```
 
 ## 3. Your first program
@@ -367,7 +369,7 @@ that produced those images, so another machine can rebuild it.
 $ rusk toast hello.rk
 toasted hello.rk -> hello.tst (80.9 KB, aarch64, x86_64, windows-x86_64, 0 dependencies)
 $ rusk check hello.tst
-hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.3.0)
+hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.3.1)
   aarch64: 6.7 KB code, 357 B data, 1088.2 KB zeroed
   x86_64: 33.5 KB code, 357 B data, 1088.2 KB zeroed
   windows-x86_64: 39.2 KB code, 425 B data, 1088.2 KB zeroed
