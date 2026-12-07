@@ -28,6 +28,13 @@ syscalls.
 
 ## Status
 
+v1.3.0 adds native calls. `reserve N bytes of code` maps executable
+memory, `set byte at ADDRESS to VALUE` and `byte at ADDRESS` write and
+read it, `make code ready at ADDRESS for N bytes` publishes written
+instructions, and `call foreign ADDRESS with ...` calls them with the C
+ABI. The `cffi` and `rskffi` libraries in `rusklib/` wrap the low-level
+and friendly forms.
+
 v1.2.9 adds non-blocking I/O primaries: `wait for DESCRIPTOR for MS milliseconds`
 and `read up to N bytes from SOCKET`. Three pure-Rusk libraries follow:
 `buffer` for chunked text, `io` for ready checks and draining, and
@@ -193,7 +200,7 @@ curl --proto '=https' --tlsv1.2 -sSf \
 ```
 
 ```console
-sh toastset --version 1.2.9
+sh toastset --version 1.3.0
 sh toastset --target aarch64-unknown-linux-musl
 sh toastset --bin-dir "$HOME/.local/bin"
 ```
@@ -227,7 +234,7 @@ opens at login? [y/N]` and creates `Rusk.lnk` in your personal Startup folder
 only after `y`. Answering `n`, passing `--no-startup`, or setting
 `TOASTSET_NO_STARTUP=1` skips the question. `--uninstall` removes the shortcut.
 Pass `--no-modify-path` (or `TOASTSET_NO_MODIFY_PATH=1`) to leave `PATH` alone,
-`--version 1.2.9` to pin a release, or `--bin-dir` to choose the directory.
+`--version 1.3.0` to pin a release, or `--bin-dir` to choose the directory.
 `curl.exe` and `tar.exe` ship with Windows 10 version 1803 and newer. Set
 `TOASTSET_POSIX_FORCE=1` only if you deliberately want the older POSIX-shell
 install path from Git Bash.
@@ -250,7 +257,7 @@ compiler can bake and embeds the source, so it can move between machines:
 $ rusk toast hello.rk
 toasted hello.rk -> hello.tst (80.9 KB, aarch64, x86_64, windows-x86_64, 0 dependencies)
 $ rusk check hello.tst
-hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.2.9)
+hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.3.0)
   aarch64: 6.7 KB code, 357 B data, 1088.2 KB zeroed
   x86_64: 33.5 KB code, 357 B data, 1088.2 KB zeroed
   windows-x86_64: 39.2 KB code, 425 B data, 1088.2 KB zeroed
