@@ -1035,6 +1035,44 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
             }
             Ok(Some(Ty::Str))
         }
+        Expr::WaitFor { socket, millis } => {
+            let t = type_of(socket, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Int {
+                    return Err(format!(
+                        "'wait for' needs a descriptor as a number, but this is {t}"
+                    ));
+                }
+            }
+            let t = type_of(millis, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Int {
+                    return Err(format!(
+                        "'wait for' needs the timeout as a number, but this is {t}"
+                    ));
+                }
+            }
+            Ok(Some(Ty::Int))
+        }
+        Expr::ReadUpTo { socket, count } => {
+            let t = type_of(socket, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Int {
+                    return Err(format!(
+                        "'read up to' needs a connection as a number, but this is {t}"
+                    ));
+                }
+            }
+            let t = type_of(count, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Int {
+                    return Err(format!(
+                        "'read up to' needs a byte count as a number, but this is {t}"
+                    ));
+                }
+            }
+            Ok(Some(Ty::Str))
+        }
         Expr::ReadKey => Ok(Some(Ty::Str)),
         Expr::GuiWindow {
             title,

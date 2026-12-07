@@ -80,6 +80,7 @@ frameworks keep their own folder with internal modules.
 | `template/template.rk` | `template_` | `{name}` placeholder rendering over `[key, value]` maps |
 | `diff/diff.rk` | `diff_` | line-based LCS diff rows, rendering, and add/remove counts |
 | `bytes/bytes.rk` | `bytes_` | byte length, slices, find, split, reverse, hex encode/decode |
+| `buffer/buffer.rk` | `buffer_` | chunked text buffer: cheap appends, peeking, line and byte takes |
 | `maps/maps.rk` | `maps_` | ordered maps as `[key, value]` pair lists, plus ordered sets |
 | `result/result.rk` | `result_` | `["ok", value]` / `["error", message]` results and unwrap helpers |
 | `semver/semver.rk` | `semver_` | dotted versions, comparison, requirements (`^`, `~`, ranges, wildcards) |

@@ -454,6 +454,14 @@ impl<'a> Checker<'a> {
             }
             Expr::Listen(port) | Expr::Accept(port) => self.expr(port, scope, Use::Read)?,
             Expr::ReadFrom { socket, .. } => self.expr(socket, scope, Use::Read)?,
+            Expr::WaitFor { socket, millis } => {
+                self.expr(socket, scope, Use::Read)?;
+                self.expr(millis, scope, Use::Read)?;
+            }
+            Expr::ReadUpTo { socket, count } => {
+                self.expr(socket, scope, Use::Read)?;
+                self.expr(count, scope, Use::Read)?;
+            }
             Expr::AllArguments => {}
             Expr::GuiWindow {
                 title,

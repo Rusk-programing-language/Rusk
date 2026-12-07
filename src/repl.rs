@@ -23,6 +23,7 @@ use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 const MAX_DEPTH: usize = 2000;
 
@@ -1128,6 +1129,52 @@ impl Session {
                         out.pop();
                     }
                 }
+                Ok(Value::Str(out))
+            }
+            Expr::WaitFor { socket, millis } => {
+                let socket = self.eval_int(socket, env)?;
+                let millis = self.eval_int(millis, env)?;
+                let timeout = Duration::from_millis(millis.max(0) as u64);
+                match self.connections.get(&socket) {
+                    Some(Connection::Stream(stream)) => {
+                        let _ = stream.set_read_timeout(Some(timeout));
+                        let mut byte = [0u8; 1];
+                        let result = match stream.peek(&mut byte) {
+                            Ok(_) => 1,
+                            Err(e)
+                                if e.kind() == std::io::ErrorKind::WouldBlock
+                                    || e.kind() == std::io::ErrorKind::TimedOut =>
+                            {
+                                0
+                            }
+                            Err(_) => -1,
+                        };
+                        let _ = stream.set_read_timeout(None);
+                        Ok(Value::Int(result))
+                    }
+                    // A listener is always worth trying; accept reports the
+                    // failure itself when nothing is waiting.
+                    Some(Connection::Listener(_)) => Ok(Value::Int(1)),
+                    None => Ok(Value::Int(-1)),
+                }
+            }
+            Expr::ReadUpTo { socket, count } => {
+                let socket = self.eval_int(socket, env)?;
+                let count = self.eval_int(count, env)?;
+                let limit = count.max(0) as usize;
+                let mut out = vec![0u8; limit];
+                let mut read = 0;
+                if let Some(Connection::Stream(stream)) = self.connections.get(&socket) {
+                    let mut reader = stream;
+                    while read < limit {
+                        match reader.read(&mut out[read..]) {
+                            Ok(0) => break,
+                            Ok(n) => read += n,
+                            Err(_) => break,
+                        }
+                    }
+                }
+                out.truncate(read);
                 Ok(Value::Str(out))
             }
             Expr::ReadKey => Ok(Value::Str(read_stdin_byte()?)),

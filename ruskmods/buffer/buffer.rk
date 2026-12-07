@@ -1,0 +1,126 @@
+# buffer.rk — a chunked text buffer written in Rusk.
+#
+# Import it with `import "buffer"`. Every public name starts with `buffer_`.
+# A buffer is a list of text chunks, so appending is cheap: nothing is joined
+# until `buffer_text` asks for the whole thing. `buffer_take` hands back the
+# front bytes and keeps the rest, which makes it a good accumulator for
+# terminal output or socket reads.
+#
+# A buffer is an ordinary `list of text`, so it follows the usual ownership
+# rules. Functions that change it take it by value and give it back:
+#
+#     let b be buffer_new
+#     set b to buffer_add with b and "hello "
+#     set b to buffer_add with b and "world"
+#     say buffer_text with b
+#
+# `buffer_take` and `buffer_take_line` give back `[taken, remaining]`, where
+# `remaining` is the rest of the buffer joined as text; rebuild it with
+# `buffer_from` when you want to keep going.
+
+import "text"
+
+# An empty buffer.
+to buffer_new:
+    give back an empty list of text
+
+# A buffer holding one piece of text.
+to buffer_from with source as view of text:
+    let out be an empty list of text
+    if source is not "":
+        add copy of source to out
+    give back out
+
+# Append a chunk. Empty chunks are ignored.
+to buffer_add with buffer as a list of text and piece as view of text:
+    if piece is not "":
+        add copy of piece to buffer
+    give back buffer
+
+# Append every item of a list of text.
+to buffer_add_all with buffer as a list of text and pieces as view of a list of text:
+    for each piece in pieces:
+        set buffer to buffer_add with buffer and piece
+    give back buffer
+
+# Total number of bytes held.
+to buffer_length with buffer as view of a list of text:
+    let total be 0
+    for each piece in buffer:
+        set total to total + (length of piece)
+    give back total
+
+# True when the buffer holds no bytes.
+to buffer_is_empty with buffer as view of a list of text:
+    give back (buffer_length with buffer) is 0
+
+# Join every chunk into one text.
+to buffer_text with buffer as view of a list of text:
+    give back text_join with buffer and ""
+
+# Drop every chunk.
+to buffer_clear with buffer as a list of text:
+    while (length of buffer) is more than 0:
+        remove last from buffer
+    give back buffer
+
+# Take up to `count` bytes from the front. Gives back `[taken, remaining]`,
+# where `remaining` may be empty when everything was consumed.
+to buffer_take with buffer as a list of text and count as number:
+    let out be ""
+    let left be count
+    let index be 1
+    while index is at most (length of buffer) and left is more than 0:
+        let piece be item index of buffer
+        let size be length of piece
+        if size is at most left:
+            set out to out + piece
+            set left to left - size
+            set index to index + 1
+        otherwise:
+            set out to out + (part 1 to left of piece)
+            set item index of buffer to (part (left + 1) to size of piece)
+            set left to 0
+    let dropped be 0
+    while dropped is less than (index - 1):
+        remove item 1 from buffer
+        set dropped to dropped + 1
+    give back [out, buffer_text with buffer]
+
+# Look at up to `count` front bytes without removing them.
+to buffer_peek with buffer as view of a list of text and count as number:
+    let out be ""
+    let left be count
+    let index be 1
+    while index is at most (length of buffer) and left is more than 0:
+        let piece be item index of buffer
+        let size be length of piece
+        if size is at most left:
+            set out to out + piece
+            set left to left - size
+        otherwise:
+            set out to out + (part 1 to left of piece)
+            set left to 0
+        set index to index + 1
+    give back out
+
+# Take one complete line, without its newline. Gives back `[line, remaining]`;
+# `line` is "" and `remaining` is the whole buffer when no newline is present.
+to buffer_take_line with buffer as a list of text:
+    let source be buffer_text with buffer
+    let cut be text_index_of with source and "\n"
+    if cut is 0:
+        give back ["", source]
+    let result be buffer_take with buffer and cut
+    let piece be item 1 of result
+    let rest be item 2 of result
+    if cut is 1:
+        give back ["", rest]
+    let line be part 1 to (cut - 1) of piece
+    if text_ends_with with line and "\r":
+        set line to part 1 to ((length of line) - 1) of line
+    give back [line, rest]
+
+# True when the buffer already holds a newline.
+to buffer_has_line with buffer as view of a list of text:
+    give back (text_index_of with (buffer_text with buffer) and "\n") is not 0

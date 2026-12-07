@@ -1,0 +1,2 @@
+# rsktrace.rk — compatibility shim for rusklib/rsktrace/rsktrace.rk.
+import "rsktrace/rsktrace"

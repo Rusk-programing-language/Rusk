@@ -1402,8 +1402,19 @@ impl Parser {
                         let path = self.primary()?;
                         return Ok(Expr::ReadFile(Box::new(path)));
                     }
+                    if self.eat_word("up") {
+                        self.need_word("to", "after 'read up',")?;
+                        let count = self.expr(true)?;
+                        self.eat_word("bytes");
+                        self.need_word("from", "after the byte count in 'read up to',")?;
+                        let socket = self.expr(false)?;
+                        return Ok(Expr::ReadUpTo {
+                            socket: Box::new(socket),
+                            count: Box::new(count),
+                        });
+                    }
                     return Err(format!(
-                        "line {}: after 'read' I expected 'line', 'all input', 'key', or 'file', but found {}",
+                        "line {}: after 'read' I expected 'line', 'all input', 'key', 'file', or 'up to', but found {}",
                         self.line(),
                         self.peek().describe()
                     ));
@@ -1430,6 +1441,18 @@ impl Parser {
                     self.need_word("from", "after 'accept',")?;
                     let listener = self.expr(false)?;
                     return Ok(Expr::Accept(Box::new(listener)));
+                }
+                if word == "wait" {
+                    self.bump(); // "wait"
+                    self.need_word("for", "after 'wait',")?;
+                    let socket = self.expr(false)?;
+                    self.need_word("for", "after the descriptor in 'wait for',")?;
+                    let millis = self.expr(true)?;
+                    self.eat_word("milliseconds");
+                    return Ok(Expr::WaitFor {
+                        socket: Box::new(socket),
+                        millis: Box::new(millis),
+                    });
                 }
                 if word == "list" && matches!(self.peek_at(1), Tok::Ident(s) if s == "directory") {
                     self.bump(); // "list"

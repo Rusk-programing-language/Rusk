@@ -327,6 +327,17 @@ pub enum Expr {
         socket: Box<Expr>,
         line: bool,
     },
+    /// `wait for DESCRIPTOR for MS milliseconds` — 1 when readable, 0 on
+    /// timeout, -1 on error. Works on sockets, pipes, and standard input.
+    WaitFor {
+        socket: Box<Expr>,
+        millis: Box<Expr>,
+    },
+    /// `read up to N bytes from SOCKET` — one bounded read.
+    ReadUpTo {
+        socket: Box<Expr>,
+        count: Box<Expr>,
+    },
     /// `read key` — one byte from standard input as text.
     ReadKey,
     /// `make simple window titled TITLE wide W high H` — a native window.
@@ -614,7 +625,15 @@ fn collect_free_expr(
         Expr::Letter(a, b)
         | Expr::Item(a, b)
         | Expr::Binary(_, a, b)
-        | Expr::Connect { host: a, port: b } => {
+        | Expr::Connect { host: a, port: b }
+        | Expr::WaitFor {
+            socket: a,
+            millis: b,
+        }
+        | Expr::ReadUpTo {
+            socket: a,
+            count: b,
+        } => {
             collect_free_expr(a, bound, free, seen);
             collect_free_expr(b, bound, free, seen);
         }

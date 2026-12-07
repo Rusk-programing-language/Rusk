@@ -704,6 +704,14 @@ impl Rewriter<'_> {
                 socket: Box::new(self.expr(*socket, locals)),
                 line: is_line,
             },
+            Expr::WaitFor { socket, millis } => Expr::WaitFor {
+                socket: Box::new(self.expr(*socket, locals)),
+                millis: Box::new(self.expr(*millis, locals)),
+            },
+            Expr::ReadUpTo { socket, count } => Expr::ReadUpTo {
+                socket: Box::new(self.expr(*socket, locals)),
+                count: Box::new(self.expr(*count, locals)),
+            },
             Expr::Unary(op, inner) => Expr::Unary(op, Box::new(self.expr(*inner, locals))),
             Expr::Binary(op, left, right) => Expr::Binary(
                 op,

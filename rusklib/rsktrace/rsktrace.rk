@@ -1,0 +1,74 @@
+# rsktrace.rk — small structured traces written in Rusk.
+#
+# Import it with `import "rsktrace"`. Every public name starts with
+# `rsktrace_`. A trace is an ordinary list of text lines, so it follows the
+# usual ownership rules: helpers take the trace, add a line, and give it back.
+#
+#     import "rsktrace"
+#     let trace be rsktrace_new with "build"
+#     set trace to rsktrace_event with trace and "start"
+#     let started be clock_now
+#     set trace to rsktrace_begin with trace and "compile"
+#     set trace to rsktrace_end with trace and "compile" and started
+#     rsktrace_emit with trace
+#
+# Timestamps come from `rusklib/clock`, which uses the POSIX `date` command;
+# they are wall-clock nanoseconds as decimal text.
+
+import "clock"
+import "text"
+
+# One timestamped line.
+to rsktrace_stamp with message as view of text:
+    give back "[" + (clock_now) + "] " + message
+
+# Start a trace with a title line.
+to rsktrace_new with title as view of text:
+    let out be an empty list of text
+    add (rsktrace_stamp with ("trace " + title)) to out
+    give back out
+
+# Record one event.
+to rsktrace_event with trace as a list of text and message as view of text:
+    add (rsktrace_stamp with message) to trace
+    give back trace
+
+# Record a `key=value` note.
+to rsktrace_note with trace as a list of text and key as view of text and value as view of text:
+    give back rsktrace_event with trace and (key + "=" + value)
+
+# Record the start of a named span. Keep the time yourself with `clock_now`
+# so `rsktrace_end` can measure it.
+to rsktrace_begin with trace as a list of text and name as view of text:
+    give back rsktrace_event with trace and ("begin " + name)
+
+# Record the end of a span and how long it took in nanoseconds.
+to rsktrace_end with trace as a list of text and name as view of text and start as view of text:
+    let finish be clock_now
+    let elapsed be clock_elapsed with start and finish
+    let line be "end " + name + " (" + (text_from_number with elapsed) + " ns)"
+    add ("[" + finish + "] " + line) to trace
+    give back trace
+
+# How many lines the trace holds.
+to rsktrace_count with trace as view of a list of text:
+    give back length of trace
+
+# True when any line contains `needle`.
+to rsktrace_contains with trace as view of a list of text and needle as view of text:
+    for each line in trace:
+        if text_contains with line and needle:
+            give back true
+    give back false
+
+# Join the trace into one text with one line per entry.
+to rsktrace_render with trace as view of a list of text:
+    give back text_join with trace and "\n"
+
+# Print the trace to standard error.
+to rsktrace_emit with trace as view of a list of text:
+    warn rsktrace_render with trace
+
+# Replace a file with the rendered trace.
+to rsktrace_write with trace as view of a list of text and path as view of text:
+    write rsktrace_render with trace to file path

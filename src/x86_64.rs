@@ -108,6 +108,7 @@ const AARCH64_LISTEN: u64 = 201;
 const AARCH64_SETSOCKOPT: u64 = 208;
 const AARCH64_IOCTL: u64 = 29;
 const AARCH64_SHUTDOWN: u64 = 210;
+const AARCH64_PPOLL: u64 = 73;
 /// The terminal ioctl requests the code generator emits.
 const TCGETS: u64 = 0x5401;
 const TCSETS: u64 = 0x5402;
@@ -134,6 +135,7 @@ const X86_LISTEN: u64 = 50;
 const X86_SETSOCKOPT: u64 = 54;
 const X86_IOCTL: u64 = 16;
 const X86_SHUTDOWN: u64 = 48;
+const X86_PPOLL: u64 = 271;
 
 enum Fixup {
     Label {
@@ -687,6 +689,7 @@ impl Asm {
                 AARCH64_SETSOCKOPT => X86_SETSOCKOPT,
                 AARCH64_IOCTL => X86_IOCTL,
                 AARCH64_SHUTDOWN => X86_SHUTDOWN,
+                AARCH64_PPOLL => X86_PPOLL,
                 other => other,
             }
         } else {

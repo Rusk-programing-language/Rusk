@@ -1,0 +1,2 @@
+# buffer.rk — compatibility shim for ruskmods/buffer/buffer.rk.
+import "buffer/buffer"

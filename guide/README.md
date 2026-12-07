@@ -1,7 +1,8 @@
 # The Rusk Guide
 
 A hands-on guide to **Rusk**, an English-like language that bakes ahead of
-time. You write `.rk` files, the compiler emits AArch64 or x86-64 machine code
+time. It assumes no programming experience: if this is your first language,
+start with [section 0](#0-start-here-if-this-is-your-first-language). You write `.rk` files, the compiler emits AArch64 or x86-64 machine code
 directly, and the result is a standalone static ELF64 Linux executable with no
 runtime, no libc, and no dependencies. v1.1.6 added portable `.tst` toast files
 and an experimental Windows x86-64 `.exe` target; v1.1.7 extended that target
@@ -28,6 +29,7 @@ This guide is for v1.2.8. For the exact language rules, see
 
 ## Contents
 
+0. [Start here if this is your first language](#0-start-here-if-this-is-your-first-language)
 1. [What makes Rusk different](#1-what-makes-rusk-different)
 2. [Install and build](#2-install-and-build)
 3. [Your first program](#3-your-first-program)
@@ -46,6 +48,82 @@ This guide is for v1.2.8. For the exact language rules, see
 16. [Limits and roadmap](#16-limits-and-roadmap)
 
 ---
+
+## 0. Start here if this is your first language
+
+You do not need to know anything about programming to read this guide. Every
+big word is explained the first time it appears, and every example is short
+enough to try by hand.
+
+### A program is a recipe
+
+A computer does exactly what it is told, one small step at a time. A
+**program** is the list of steps. A **programming language** is how we write
+that list so both people and computers can read it. Rusk is unusual because
+the words are English and the steps look like sentences:
+
+```rusk
+say "Hello!"
+```
+
+That is a whole program. `say` means "print this on the screen". The quotes
+tell Rusk that `Hello!` is **text** (also called a *string*) - a piece of
+writing to keep exactly as written, spaces and punctuation included.
+
+### Three ideas are enough to begin
+
+| Idea | What it means | Example |
+|---|---|---|
+| A value | A single thing, like a number or some text | `7`, `"cat"`, `true` |
+| A name | A label you stick on a value so you can use it later | `let age be 7` |
+| An action | Something that happens, like adding or printing | `say age + 1` |
+
+```rusk
+let age be 7
+say age
+say age + 1
+say "Happy birthday!"
+```
+
+Read it line by line:
+
+1. `let age be 7` makes a name, `age`, and points it at the number 7.
+2. `say age` prints what the name points at: `7`.
+3. `say age + 1` prints `8`. `+` is an action, and it happens before `say`.
+4. `say "Happy birthday!"` prints the text inside the quotes.
+
+### Computers are not clever
+
+A computer will not guess what you meant. If you write `say "Hello` and forget
+the closing quote, Rusk cannot know where the text ends, so it stops and
+explains the problem. That is normal! People who have programmed for years see
+error messages every day. Section [12](#12-errors-and-troubleshooting) is a
+field guide to them.
+
+### Try things without breaking anything
+
+You cannot hurt your computer by writing a wrong Rusk program. The worst that
+happens is a message on the screen. Make a small change, run it again, and see
+what happens. That loop - change, run, look - is the whole game.
+
+### Words you will meet
+
+| Word | Plain meaning |
+|---|---|
+| value | one thing a program can hold: a number, text, a truth value, or a list |
+| variable | a name for a value that can change |
+| constant | a name for a value that cannot change |
+| text / string | letters, numbers, and symbols inside quotes |
+| list | many values in a row, counted from 1 |
+| function | a named set of steps you can use again and again |
+| loop | steps that repeat |
+| condition | a question with a yes (`true`) or no (`false`) answer |
+| compiler | the program that turns your `.rk` file into something the machine can run |
+| error | a message saying Rusk could not understand or could not finish |
+| bug | a mistake in a program, even when Rusk understood it |
+
+Now go to [section 2](#2-install-and-build) to get Rusk running, or jump to
+[section 3](#3-your-first-program) if someone already installed it for you.
 
 ## 1. What makes Rusk different
 
@@ -183,6 +261,16 @@ Hello, world.
 The executable is a real Linux program. `file` reports an ELF64 binary for the
 chosen target (AArch64 here, or x86-64), and it keeps working after you delete
 the `.rk` file.
+
+### Practice
+
+Change one thing at a time and run it again:
+
+1. Change the greeting to your own name.
+2. Add a second `say` line with a number, like `say 2 + 3`.
+3. Delete a quote mark on purpose. Read the error, then put it back.
+
+There are no wrong answers here. The program is yours to break and fix.
 
 ## 4. The command-line tools
 
@@ -947,9 +1035,23 @@ close server
   the peer closes. Both block until data or end of stream.
 - `close SOCKET` works on a connection or a listener. Closing twice is
   harmless.
+- `wait for DESCRIPTOR for MS milliseconds` waits until something can be
+  read. It works on a socket, a pipe, or standard input, and gives back `1`
+  when ready, `0` on timeout, and `-1` on error. A timeout of `0` only checks.
+- `read up to N bytes from SOCKET` reads once and gives back at most N bytes.
+  It gives back empty text when nothing is left, so pair it with `wait for`.
 
-The surface is TCP only. There is no IPv6, UDP, DNS, TLS, timeout, or
-non-blocking mode yet.
+```rusk
+let ready be wait for connection for 100 milliseconds
+if ready is 1:
+    say read up to 4096 bytes from connection
+```
+
+The surface is TCP only. There is no IPv6, UDP, DNS, TLS, or a timeout on the
+socket itself, but `wait for` gives you a timeout without blocking. The
+`rusklib/io` module wraps these pieces (`io_ready`, `io_read_available`,
+`io_accept_ready`, `io_drain`) and the `buffer` module collects the pieces
+cheaply.
 
 ### Raw terminal input
 
@@ -966,7 +1068,9 @@ turn off raw terminal
 `turn on raw terminal` saves the current settings of standard input, clears
 echo and line buffering, and sets a one-byte read. `read key` gives back one
 byte as text, or empty text at end of input. It does not decode arrow keys or
-other escape sequences; those arrive as several separate bytes.
+other escape sequences; those arrive as several separate bytes. To keep a
+program responsive, check `wait for 0 for 50 milliseconds` before `read key`
+instead of blocking on a key that may never come.
 
 The runtime restores the saved settings on normal exit, on `stop with`, and on
 a runtime error, so an explicit `turn off raw terminal` is convenient but not
@@ -1081,11 +1185,12 @@ say double with 21        # 42
 The checkout also ships libraries written in Rusk. `ruskmods/` holds generic
 modules (`math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`,
 `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`,
-`base64`, `url`, `template`, `diff`, `bytes`, `maps`, `result`, `semver`,
-`manifest`, `lock`, `archive`, `fs`, `sha`, `gzip`) and the
+`base64`, `url`, `template`, `diff`, `bytes`, `buffer`, `maps`, `result`,
+`semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip`) and the
 `installwork/` and `npmwork/` installer frameworks. `rusklib/` adds system/IO
 modules (`http`, `cache`, `database`, `fs_fast`, `platform`, `term`, `bench`,
-`clock`, `env`), file helpers, the `wheat/` terminal UI library, and one bundle. `fastlib/` adds libraries whose bottom layer is a
+`clock`, `env`, `io`, `rsktrace`), file helpers, the `wheat/` terminal UI
+library, and one bundle. `fastlib/` adds libraries whose bottom layer is a
 language primary, starting with the `simple/` GUI:
 
 ```rusk
@@ -1498,15 +1603,16 @@ not a full npm metadata index.
 
 ## 14. What ships with Rusk
 
-Everything in this section is present in the v1.2.8 tree. The helper libraries
-are ordinary Rusk source, not compiler magic, so you can read or copy them.
+Everything in this section is present in the current source tree. The helper
+libraries are ordinary Rusk source, not compiler magic, so you can read or copy
+them.
 
 | Path | What it is |
 |---|---|
-| `ruskmods/` | generic modules: `math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `base64`, `url`, `template`, `diff`, `bytes`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip` |
+| `ruskmods/` | generic modules: `math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `base64`, `url`, `template`, `diff`, `bytes`, `buffer`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip` |
 | `ruskmods/installwork/` | Rusk package registry, version requirements, resolver, archives, install prefix, and CLI |
 | `ruskmods/npmwork/` | npm/JS/TS framework: manifest, registry, resolver, installer, lock, global, project, and CLI |
-| `rusklib/http/`, `cache/`, `database/`, `fs_fast/`, `platform/`, `term/`, `bench/`, `clock/`, `env/` | system/IO helpers that shell out or read the environment |
+| `rusklib/http/`, `cache/`, `database/`, `fs_fast/`, `platform/`, `term/`, `bench/`, `clock/`, `env/`, `io/`, `rsktrace/` | system/IO helpers that shell out, read the environment, wait on descriptors, or record traces |
 | `rusklib/files/files.rk` | canonical file and directory helpers; `rusklib/files.rk` forwards to it |
 | `rusklib/rusklib.rk` | one import that pulls in the whole helper bundle |
 | `rusklib/wheat/` | **wheat**, the terminal UI library: widths, colours, styles, boxes, tables, progress bars, panels, layout, and themes |

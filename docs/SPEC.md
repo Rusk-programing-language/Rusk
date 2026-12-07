@@ -200,6 +200,8 @@ let peer be accept from server # a connection number, or -1
 send "hello\n" to client       # write every byte
 say read line from peer        # one line, without its newline
 say read all from peer         # everything to end of stream
+say wait for peer for 100 milliseconds  # 1 ready, 0 timeout, -1 error
+say read up to 512 bytes from peer      # one bounded read
 close peer                     # close a connection or listener
 close client
 close server
@@ -277,6 +279,17 @@ Rules:
   the rest of the stream, including newlines. Both give back fresh text; a bad
   descriptor gives empty text. Reading waits until data arrives or the peer
   closes.
+- `wait for DESCRIPTOR for MS milliseconds` polls one descriptor for readable
+  data with `ppoll`. It works on a socket, a pipe, a file descriptor, or
+  standard input. It gives back `1` when something can be read, `0` when the
+  timeout passes, and `-1` when the call fails or the descriptor is invalid or
+  broken. A negative timeout is treated as `0`; a timeout of `0` only checks.
+  The word `milliseconds` after the timeout is optional.
+- `read up to N bytes from SOCKET` does one `read(2)` of at most N bytes and
+  gives back fresh text. It gives empty text at end of stream, on a bad
+  descriptor, or when the read would block. A count of zero or less reads
+  nothing. It does not wait for N bytes; use `wait for` when you need to know
+  that data is ready first.
 - `close SOCKET` closes a connection or a listener. Closing an already closed
   descriptor is harmless.
 - `turn on raw terminal` asks the kernel for the current settings of standard

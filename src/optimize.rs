@@ -135,6 +135,14 @@ fn fold_expr(expr: Expr, stats: &mut Stats) -> Expr {
             socket: Box::new(fold_expr(*socket, stats)),
             line,
         },
+        Expr::WaitFor { socket, millis } => Expr::WaitFor {
+            socket: Box::new(fold_expr(*socket, stats)),
+            millis: Box::new(fold_expr(*millis, stats)),
+        },
+        Expr::ReadUpTo { socket, count } => Expr::ReadUpTo {
+            socket: Box::new(fold_expr(*socket, stats)),
+            count: Box::new(fold_expr(*count, stats)),
+        },
         Expr::GuiWindow {
             title,
             width,

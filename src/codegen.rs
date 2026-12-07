@@ -70,6 +70,9 @@ const TERMIOS_BYTES: u64 = 64;
 const RAW_FLAG_OFFSET: u64 = 0x80C0;
 /// The `int 1` that `SO_REUSEADDR` points at.
 const SOCK_ONE_OFFSET: u64 = 0x80C8;
+/// Scratch `struct pollfd` and `struct timespec` for `wait for`.
+const POLLFD_OFFSET: u64 = 0x80D0;
+const TIMESPEC_OFFSET: u64 = 0x80E0;
 /// `SYS_read`
 const SYS_READ: u64 = 63;
 /// `SYS_openat`
@@ -108,6 +111,10 @@ const SYS_ACCEPT: u64 = 202;
 const SYS_SETSOCKOPT: u64 = 208;
 /// `SYS_ioctl`
 const SYS_IOCTL: u64 = 29;
+/// `SYS_ppoll` — AArch64 has no plain `poll`, so both targets use `ppoll`.
+const SYS_PPOLL: u64 = 73;
+/// `POLLIN` from `<poll.h>`.
+const POLLIN: u64 = 1;
 /// `TCGETS` and `TCSETS` are the same on every Linux architecture we emit.
 const TCGETS: u64 = 0x5401;
 const TCSETS: u64 = 0x5402;
@@ -271,6 +278,8 @@ pub fn compile_for_with_optimization(
     cg.emit_accept_tcp();
     cg.emit_send_text();
     cg.emit_close_socket();
+    cg.emit_wait_socket();
+    cg.emit_read_up_to();
     cg.emit_raw_terminal_on();
     cg.emit_raw_terminal_off();
     cg.emit_read_key();
@@ -442,6 +451,7 @@ impl Codegen {
             .max(RUN_STATUS_OFFSET + 8)
             .max(DENTS_OFFSET + DENTS_CAPACITY)
             .max(SOCK_ONE_OFFSET + 8)
+            .max(TIMESPEC_OFFSET + 16)
             .max(WIN_GUI_FN_END)
             .max(crate::x86_64::VREG_OFFSET + crate::x86_64::VREG_OFFSET_SLACK)
     }
@@ -2302,6 +2312,44 @@ impl Codegen {
                 }
                 self.asm.mov_imm64(X1, u64::from(*line));
                 self.asm.bl_label("read_stream");
+                Ok(Ty::Str)
+            }
+            Expr::WaitFor { socket, millis } => {
+                let ty = self.expr(socket)?;
+                if ty != Ty::Int {
+                    return Err(format!(
+                        "'wait for' needs a descriptor as a number, but this is {ty}"
+                    ));
+                }
+                self.asm.push_reg(X0);
+                let ty = self.expr(millis)?;
+                if ty != Ty::Int {
+                    return Err(format!(
+                        "'wait for' needs the timeout as a number, but this is {ty}"
+                    ));
+                }
+                self.asm.mov_reg_reg(X1, X0);
+                self.asm.pop_reg(X0);
+                self.asm.bl_label("wait_socket");
+                Ok(Ty::Int)
+            }
+            Expr::ReadUpTo { socket, count } => {
+                let ty = self.expr(socket)?;
+                if ty != Ty::Int {
+                    return Err(format!(
+                        "'read up to' needs a connection as a number, but this is {ty}"
+                    ));
+                }
+                self.asm.push_reg(X0);
+                let ty = self.expr(count)?;
+                if ty != Ty::Int {
+                    return Err(format!(
+                        "'read up to' needs a byte count as a number, but this is {ty}"
+                    ));
+                }
+                self.asm.mov_reg_reg(X1, X0);
+                self.asm.pop_reg(X0);
+                self.asm.bl_label("read_up_to");
                 Ok(Ty::Str)
             }
             Expr::ReadKey => {
@@ -4560,6 +4608,116 @@ impl Codegen {
         a.svc();
         a.ldr(X30, SP, 0);
         a.add_imm(SP, SP, 16);
+        a.ret();
+    }
+
+    /// `wait_socket`: X0 = descriptor, X1 = timeout in milliseconds.
+    /// Returns 1 when readable, 0 on timeout, and -1 on error.
+    fn emit_wait_socket(&mut self) {
+        let a = &mut self.asm;
+
+        a.label("wait_socket");
+        a.sub_imm(SP, SP, 32);
+        a.str(X19, SP, 0);
+        a.str(X20, SP, 8);
+        a.str(X30, SP, 16);
+
+        // A negative timeout means "do not wait".
+        a.cmp_reg_reg(X1, XZR);
+        a.bcond_label(CC_GE, "wait_socket_timeout_ok");
+        a.movz_reg(X1, 0);
+        a.label("wait_socket_timeout_ok");
+
+        // pollfd { fd, events = POLLIN, revents = 0 }
+        a.mov_data_addr(X19, POLLFD_OFFSET);
+        a.str(X0, X19, 0);
+        a.movz_reg(X2, POLLIN as u16);
+        a.strb(X2, X19, 4);
+        a.strb(XZR, X19, 5);
+        a.strb(XZR, X19, 6);
+        a.strb(XZR, X19, 7);
+
+        // timespec { seconds, nanoseconds }
+        a.mov_data_addr(X20, TIMESPEC_OFFSET);
+        a.mov_imm64(X2, 1000);
+        a.udiv_reg_reg(X3, X1, X2);
+        a.str(X3, X20, 0);
+        a.mul_reg_reg(X4, X3, X2);
+        a.sub_reg_reg(X5, X1, X4);
+        a.mov_imm64(X2, 1_000_000);
+        a.mul_reg_reg(X5, X5, X2);
+        a.str(X5, X20, 8);
+
+        a.mov_reg_reg(X0, X19);
+        a.movz_reg(X1, 1);
+        a.mov_reg_reg(X2, X20);
+        a.movz_reg(X3, 0);
+        a.mov_imm64(X8, SYS_PPOLL);
+        a.svc();
+        a.cmp_reg_reg(X0, XZR);
+        a.bcond_label(CC_LT, "wait_socket_error");
+        a.bcond_label(CC_EQ, "wait_socket_timeout");
+        // A bad descriptor reports POLLNVAL, and a broken one reports
+        // POLLERR; both are errors rather than readable data.
+        a.ldrb(X2, X19, 6);
+        a.mov_imm64(X3, 0x28);
+        a.and_reg_reg(X2, X2, X3);
+        a.cmp_reg_reg(X2, XZR);
+        a.bcond_label(CC_NE, "wait_socket_error");
+        a.movz_reg(X0, 1);
+        a.b_label("wait_socket_done");
+        a.label("wait_socket_timeout");
+        a.movz_reg(X0, 0);
+        a.b_label("wait_socket_done");
+        a.label("wait_socket_error");
+        a.mov_imm64(X0, (-1i64) as u64);
+        a.label("wait_socket_done");
+        a.ldr(X19, SP, 0);
+        a.ldr(X20, SP, 8);
+        a.ldr(X30, SP, 16);
+        a.add_imm(SP, SP, 32);
+        a.ret();
+    }
+
+    /// `read_up_to`: X0 = descriptor, X1 = byte limit. Gives back at most that
+    /// many bytes as text; a closed or would-block descriptor gives "".
+    fn emit_read_up_to(&mut self) {
+        let a = &mut self.asm;
+
+        a.label("read_up_to");
+        a.sub_imm(SP, SP, 48);
+        a.str(X19, SP, 0);
+        a.str(X20, SP, 8);
+        a.str(X21, SP, 16);
+        a.str(X30, SP, 24);
+
+        a.mov_reg_reg(X19, X0); // descriptor
+        a.mov_reg_reg(X20, X1); // limit
+        a.cmp_reg_reg(X20, XZR);
+        a.bcond_label(CC_GT, "read_up_to_positive");
+        a.movz_reg(X20, 0);
+        a.label("read_up_to_positive");
+
+        a.add_imm(X0, X20, 8);
+        a.bl_label("heap_alloc");
+        a.mov_reg_reg(X21, X0);
+        a.str(XZR, X21, 0); // length starts at zero
+
+        a.mov_reg_reg(X0, X19);
+        a.add_imm(X1, X21, 8);
+        a.mov_reg_reg(X2, X20);
+        a.mov_imm64(X8, SYS_READ);
+        a.svc();
+        a.cmp_reg_reg(X0, XZR);
+        a.bcond_label(CC_LE, "read_up_to_done");
+        a.str(X0, X21, 0);
+        a.label("read_up_to_done");
+        a.mov_reg_reg(X0, X21);
+        a.ldr(X19, SP, 0);
+        a.ldr(X20, SP, 8);
+        a.ldr(X21, SP, 16);
+        a.ldr(X30, SP, 24);
+        a.add_imm(SP, SP, 48);
         a.ret();
     }
 

@@ -72,6 +72,8 @@ the language's own file primitives instead. The canonical source is
 | `bench/bench.rk` | `bench_` | nanosecond timers and phase reports via POSIX `date` |
 | `clock/clock.rk` | `clock_` | wall-clock readings, elapsed seconds, reports, and waiting via POSIX `date` and `sleep` |
 | `env/env.rk` | `env_` | environment reads, fallbacks, defaulted numbers, truth flags, home/path/temp |
+| `io/io.rk` | `io_` | non-blocking waits and reads over descriptors, ready checks, draining |
+| `rsktrace/rsktrace.rk` | `rsktrace_` | timestamped trace lines, spans, rendering, emitting, and writing |
 
 Rusk has no native TLS, DNS, clock, or hashing primitive. `http` uses `curl`
 for DNS and TLS; `bench` and `clock` use `date +%s%N`; `clock_wait` uses
@@ -187,11 +189,12 @@ modes, and the limits.
 
 - `math`, `date`, `time`, `random`, `statistics`
 - `json`, `toml`, `sys`, `os`, `path`, `shutils`
-- `bytes`, `text`, `semver`, `maps`, `result`
+- `bytes`, `buffer`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`
+- `base64`, `url`, `template`, `diff`, `semver`, `maps`, `result`
 - `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip`
 - `installwork` and `npmwork`
-- the system modules `http`, `cache`, `database`, `fs_fast`, `platform`, `term`, `bench`
-- `files` and `wheat/wheat`
+- the system modules `http`, `cache`, `database`, `fs_fast`, `platform`, `term`, `bench`, `clock`, `env`, `rsktrace`
+- `io`, `files` and `wheat/wheat`
 
 The bundle mostly uses explicit relative imports so it works from a checkout and
 from an installed copy that keeps the same layout. The `wheat` and installer

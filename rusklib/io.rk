@@ -1,0 +1,2 @@
+# io.rk — compatibility shim for rusklib/io/io.rk.
+import "io/io"

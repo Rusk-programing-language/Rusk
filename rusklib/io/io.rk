@@ -1,0 +1,62 @@
+# io.rk — non-blocking input helpers written in Rusk.
+#
+# Import it with `import "io"`. Every public name starts with `io_`. These
+# wrap `wait for DESCRIPTOR for MS milliseconds` and
+# `read up to N bytes from SOCKET`, so one loop can watch a socket, a pipe,
+# standard input, or a GUI-driven program without getting stuck on a read.
+#
+# `wait for` works on any Linux file descriptor and gives back 1 when the
+# descriptor is readable, 0 on timeout, and -1 on error. On Windows only the
+# descriptors the runtime already maps are usable.
+
+# The usual descriptors.
+constant io_stdin be 0
+constant io_stdout be 1
+constant io_stderr be 2
+
+# Wait until `descriptor` is readable or the timeout ends. Gives back 1, 0,
+# or -1, exactly like `wait for`.
+to io_wait with descriptor as number and milliseconds as number:
+    give back wait for descriptor for milliseconds
+
+# True when `descriptor` is readable right now.
+to io_ready with descriptor as number:
+    give back (wait for descriptor for 0 milliseconds) is 1
+
+# A readable sentence for a wait result: "ready", "timeout", or "error".
+to io_wait_text with descriptor as number and milliseconds as number:
+    let code be wait for descriptor for milliseconds
+    if code is 1:
+        give back "ready"
+    if code is 0:
+        give back "timeout"
+    give back "error"
+
+# Read whatever is ready right now, up to `limit` bytes. Gives back "" when
+# nothing is waiting, so it never blocks.
+to io_read_available with socket as number and limit as number:
+    if (wait for socket for 0 milliseconds) is not 1:
+        give back ""
+    give back read up to limit bytes from socket
+
+# `io_read_available` with a generous default limit.
+to io_read_available_text with socket as number:
+    give back io_read_available with socket and 65536
+
+# Accept a waiting connection, or give back -1 when none is ready.
+to io_accept_ready with listener as number:
+    if (wait for listener for 0 milliseconds) is not 1:
+        give back -1
+    give back accept from listener
+
+# Keep reading ready bytes until `limit` is reached or nothing is left.
+to io_drain with socket as number and limit as number:
+    let out be ""
+    let left be limit
+    while left is more than 0:
+        let piece be io_read_available with socket and left
+        if piece is "":
+            break
+        set out to out + piece
+        set left to left - (length of piece)
+    give back out

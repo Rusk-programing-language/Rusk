@@ -2023,6 +2023,42 @@ fn the_encoding_and_diff_modules_run_together() {
 }
 
 #[test]
+fn the_buffer_and_trace_modules_run_together() {
+    let src = concat!(
+        "import \"buffer\"\n",
+        "import \"rsktrace\"\n",
+        "\n",
+        "let b be buffer_new\n",
+        "set b to buffer_add with b and \"hello \"\n",
+        "set b to buffer_add with b and \"world\"\n",
+        "say buffer_length with b\n",
+        "say buffer_peek with b and 5\n",
+        "let r be buffer_take with b and 6\n",
+        "say item 1 of r\n",
+        "set b to buffer_from with (item 2 of r)\n",
+        "say buffer_text with b\n",
+        "\n",
+        "let t be an empty list of text\n",
+        "add \"alpha\" to t\n",
+        "add \"beta\" to t\n",
+        "say rsktrace_count with t\n",
+        "say rsktrace_contains with t and \"beta\"\n",
+        "say rsktrace_contains with t and \"gamma\"\n",
+        "say rsktrace_render with t\n",
+    );
+    let (stdout, stderr, code) = run_full("buffer_and_trace_modules", src);
+    assert_eq!(
+        stdout,
+        concat!(
+            "11\n", "hello\n", "hello \n", "world\n", "2\n", "true\n", "false\n", "alpha\n",
+            "beta\n",
+        )
+    );
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn the_convenience_modules_run_together() {
     let src = concat!(
         "import \"args\"\n",
