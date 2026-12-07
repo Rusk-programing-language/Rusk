@@ -2028,14 +2028,15 @@ fn native_calls_run_written_code() {
         // Reserving executable memory is Linux-only for now.
         return;
     }
-    let (stub0, stub1, first_byte) = if cfg!(target_arch = "aarch64") {
-        (
+    // The bytes must match the backend the Rusk program is baked for, which
+    // may differ from the architecture running this test binary under qemu.
+    let (stub0, stub1, first_byte) = match e2e_target() {
+        rusk::Target::AArch64 => (
             "[64, 5, 128, 82, 192, 3, 95, 214]",
             "[0, 4, 0, 17, 192, 3, 95, 214]",
             64,
-        )
-    } else {
-        ("[184, 42, 0, 0, 0, 195]", "[141, 71, 1, 195]", 184)
+        ),
+        _ => ("[184, 42, 0, 0, 0, 195]", "[141, 71, 1, 195]", 184),
     };
     let src = format!(
         "import \"rskffi\"\n\
