@@ -608,6 +608,22 @@ impl Rewriter<'_> {
                     line,
                 }
             }
+            Stmt::KindDef { name, fields, line } => Stmt::KindDef {
+                name: self.definition(&name),
+                fields,
+                line,
+            },
+            Stmt::SetField {
+                record,
+                name,
+                value,
+                line,
+            } => Stmt::SetField {
+                record: self.expr(record, locals),
+                name,
+                value: self.expr(value, locals),
+                line,
+            },
             Stmt::GiveBack(e, line) => Stmt::GiveBack(self.expr(e, locals), line),
             Stmt::Break(line) => Stmt::Break(line),
             Stmt::Continue(line) => Stmt::Continue(line),
@@ -669,6 +685,10 @@ impl Rewriter<'_> {
                 Box::new(self.expr(*array, locals)),
             ),
             Expr::Copy(inner) => Expr::Copy(Box::new(self.expr(*inner, locals))),
+            Expr::Field { record, name } => Expr::Field {
+                record: Box::new(self.expr(*record, locals)),
+                name,
+            },
             Expr::Argument(index) => Expr::Argument(Box::new(self.expr(*index, locals))),
             Expr::ArgCount => Expr::ArgCount,
             Expr::Environment(name) => Expr::Environment(Box::new(self.expr(*name, locals))),

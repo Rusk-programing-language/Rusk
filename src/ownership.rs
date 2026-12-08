@@ -247,6 +247,15 @@ impl<'a> Checker<'a> {
                 Self::line_at(*line, self.expr(address, scope, Use::Read))?;
                 Self::line_at(*line, self.expr(value, scope, Use::Read))?;
             }
+            Stmt::SetField {
+                record,
+                value,
+                line,
+                ..
+            } => {
+                Self::line_at(*line, self.expr(record, scope, Use::Mutate))?;
+                Self::line_at(*line, self.expr(value, scope, Use::Move))?;
+            }
             Stmt::FlushCode {
                 address,
                 count,
@@ -349,7 +358,7 @@ impl<'a> Checker<'a> {
                 restore(scope, name, previous);
                 result?;
             }
-            Stmt::FuncDef { .. } => {}
+            Stmt::FuncDef { .. } | Stmt::KindDef { .. } => {}
             Stmt::Import { line, .. } => {
                 return Err(at(
                     *line,
@@ -456,6 +465,7 @@ impl<'a> Checker<'a> {
                 }
             }
             Expr::Copy(inner) => self.expr(inner, scope, Use::Read)?,
+            Expr::Field { record, .. } => self.expr(record, scope, Use::Read)?,
             Expr::Argument(index) => self.expr(index, scope, Use::Read)?,
             Expr::ArgCount => {}
             Expr::Environment(name) => self.expr(name, scope, Use::Read)?,

@@ -17,6 +17,8 @@ pub struct Sig {
     /// One flag per parameter: `true` when it was written `as a view of ...`.
     pub borrowed: Vec<bool>,
     pub ret: Ty,
+    /// When this name is a kind, the fields its constructor takes.
+    pub kind: Option<Vec<Param>>,
 }
 
 /// The most parameters a function or function value may take. Arguments are
@@ -29,6 +31,7 @@ pub const MAX_PARAMS: usize = 128;
 struct SigInfer {
     params: Vec<Ty>,
     ret: Option<Ty>,
+    kind: Option<Vec<Param>>,
 }
 
 type Sigs = HashMap<String, SigInfer>;
@@ -47,20 +50,49 @@ type Scope = HashMap<String, Scoped>;
 pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
     // Collect top-level definitions first, so calls can appear before them.
     let mut defs: Vec<(&String, &Vec<Param>, &Vec<Stmt>, usize)> = Vec::new();
+    let mut kinds: Vec<(&String, &Vec<Param>, usize)> = Vec::new();
     for stmt in &program.stmts {
-        if let Stmt::FuncDef {
-            name,
-            params,
-            body,
-            line,
-        } = stmt
-        {
-            if defs.iter().any(|(n, ..)| *n == name) {
-                return Err(format!(
-                    "line {line}: there's already a function called '{name}'"
-                ));
+        match stmt {
+            Stmt::FuncDef {
+                name,
+                params,
+                body,
+                line,
+            } => {
+                if defs.iter().any(|(n, ..)| *n == name) || kinds.iter().any(|(n, ..)| *n == name) {
+                    return Err(format!(
+                        "line {line}: there's already something called '{name}'"
+                    ));
+                }
+                defs.push((name, params, body, *line));
             }
-            defs.push((name, params, body, *line));
+            Stmt::KindDef { name, fields, line } => {
+                if defs.iter().any(|(n, ..)| *n == name) || kinds.iter().any(|(n, ..)| *n == name) {
+                    return Err(format!(
+                        "line {line}: there's already something called '{name}'"
+                    ));
+                }
+                let mut seen = std::collections::HashSet::new();
+                for field in fields {
+                    if !seen.insert(field.name.clone()) {
+                        return Err(format!(
+                            "line {line}: the kind '{name}' has two fields called '{}'",
+                            field.name
+                        ));
+                    }
+                    match field.ty {
+                        Ty::Int | Ty::Bool | Ty::Str => {}
+                        ref other => {
+                            return Err(format!(
+                                "line {line}: field '{}' of '{name}' is {other}; kinds hold numbers, text, or truth values for now",
+                                field.name
+                            ))
+                        }
+                    }
+                }
+                kinds.push((name, fields, *line));
+            }
+            _ => {}
         }
     }
 
@@ -77,6 +109,7 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
     // we could not type before. Globals are re-derived every pass with the
     // current signatures, because a top-level `let` can call a function.
     let mut sigs: Sigs = build_sigs(&defs, &rets);
+    add_kinds(&mut sigs, &kinds);
     let passes = defs.len() + program.stmts.len() + 4;
     for _ in 0..passes {
         let mut changed = false;
@@ -107,6 +140,7 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
             break;
         }
         sigs = build_sigs(&defs, &rets);
+        add_kinds(&mut sigs, &kinds);
     }
 
     // Top-level statements, with their own scope; functions were checked above
@@ -114,7 +148,7 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
     let mut scope: Scope = HashMap::new();
     let mut stray: Option<Ty> = None;
     for stmt in &program.stmts {
-        if matches!(stmt, Stmt::FuncDef { .. }) {
+        if matches!(stmt, Stmt::FuncDef { .. } | Stmt::KindDef { .. }) {
             continue;
         }
         infer_stmts(
@@ -144,10 +178,36 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
                 params: params.iter().map(|p| p.ty.clone()).collect(),
                 borrowed: params.iter().map(|p| p.borrowed).collect(),
                 ret,
+                kind: None,
+            },
+        );
+    }
+    for (name, fields, _) in &kinds {
+        out.insert(
+            (*name).clone(),
+            Sig {
+                params: fields.iter().map(|f| f.ty.clone()).collect(),
+                borrowed: vec![false; fields.len()],
+                ret: Ty::Record((*name).clone()),
+                kind: Some((*fields).clone()),
             },
         );
     }
     Ok(out)
+}
+
+/// Add a constructor signature for every kind to an inference table.
+fn add_kinds(sigs: &mut Sigs, kinds: &[(&String, &Vec<Param>, usize)]) {
+    for (name, fields, _) in kinds {
+        sigs.insert(
+            (*name).clone(),
+            SigInfer {
+                params: fields.iter().map(|f| f.ty.clone()).collect(),
+                ret: Some(Ty::Record((*name).clone())),
+                kind: Some((*fields).clone()),
+            },
+        );
+    }
 }
 
 /// The names a function body can see from the top level: every `let` and
@@ -157,7 +217,7 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
 fn global_scope(stmts: &[Stmt], sigs: &Sigs) -> Result<Scope, String> {
     let mut scope = Scope::new();
     for stmt in stmts {
-        if matches!(stmt, Stmt::FuncDef { .. }) {
+        if matches!(stmt, Stmt::FuncDef { .. } | Stmt::KindDef { .. }) {
             continue;
         }
         match stmt {
@@ -209,6 +269,7 @@ fn build_sigs(
                 SigInfer {
                     params: params.iter().map(|p| p.ty.clone()).collect(),
                     ret: rets[*name].clone(),
+                    kind: None,
                 },
             )
         })
@@ -327,6 +388,24 @@ fn infer_stmts(
                         return Err(at(
                             *line,
                             format!("this list holds {}, but the new item is {vt}", elem.ty()),
+                        ));
+                    }
+                }
+            }
+            Stmt::SetField {
+                record,
+                name,
+                value,
+                line,
+            } => {
+                let field =
+                    record_field_type(record, name, scope, sigs).map_err(|m| at(*line, m))?;
+                let vt = type_of(value, scope, sigs).map_err(|m| at(*line, m))?;
+                if let (Some(field), Some(vt)) = (field, vt) {
+                    if vt != field {
+                        return Err(at(
+                            *line,
+                            format!("field '{name}' holds {field}, but the new value is {vt}"),
                         ));
                     }
                 }
@@ -654,6 +733,12 @@ fn infer_stmts(
                     "functions have to live at the top level, not inside a block".to_string(),
                 ))
             }
+            Stmt::KindDef { line, .. } => {
+                return Err(at(
+                    *line,
+                    "kinds have to live at the top level, not inside a block".to_string(),
+                ))
+            }
             Stmt::Import { line, .. } => {
                 return Err(at(
                     *line,
@@ -710,6 +795,34 @@ fn infer_number(
     Ok(())
 }
 
+/// The kind of one field of a record expression, checking that the record has
+/// that field. `None` means the record's kind is not known yet.
+fn record_field_type(
+    record: &Expr,
+    name: &str,
+    scope: &Scope,
+    sigs: &Sigs,
+) -> Result<Option<Ty>, String> {
+    let t = type_of(record, scope, sigs)?;
+    let kind = match t {
+        Some(Ty::Record(kind)) => kind,
+        Some(other) => return Err(format!("'field' needs a record, but this is {other}")),
+        None => return Ok(None),
+    };
+    let Some(sig) = sigs.get(&kind) else {
+        return Err(format!("I don't know a kind called '{kind}'"));
+    };
+    let Some(fields) = &sig.kind else {
+        return Err(format!("'{kind}' is not a kind"));
+    };
+    for field in fields {
+        if field.name == name {
+            return Ok(Some(field.ty.clone()));
+        }
+    }
+    Err(format!("'{kind}' has no field called '{name}'"))
+}
+
 fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
     match e {
         Expr::Int(_) => Ok(Some(Ty::Int)),
@@ -720,6 +833,11 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
                 return Ok(t.ty.clone());
             }
             if let Some(sig) = sigs.get(name) {
+                if sig.kind.is_some() {
+                    return Err(format!(
+                        "'{name}' is a kind — make one with '{name} with ...'"
+                    ));
+                }
                 if !sig.params.is_empty() {
                     return Err(format!(
                         "'{name}' needs {} thing{} — call it with 'with ...'",
@@ -785,6 +903,9 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
             let Some(sig) = sigs.get(name) else {
                 return Err(format!("I don't know a function called '{name}'"));
             };
+            if sig.kind.is_some() {
+                return Err(format!("'{name}' is a kind, not a function"));
+            }
             if sig.params.len() > MAX_PARAMS {
                 return Err(format!(
                     "a function can't take more than {MAX_PARAMS} things"
@@ -934,6 +1055,7 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
                 other => Ok(other),
             }
         }
+        Expr::Field { record, name } => record_field_type(record, name, scope, sigs),
         Expr::Argument(index) => {
             let t = type_of(index, scope, sigs)?;
             if let Some(t) = t {
@@ -1339,6 +1461,7 @@ pub fn type_of_with(
                 SigInfer {
                     params: sig.params.clone(),
                     ret: Some(sig.ret.clone()),
+                    kind: sig.kind.clone(),
                 },
             )
         })

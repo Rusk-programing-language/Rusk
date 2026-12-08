@@ -465,6 +465,7 @@ say "hi"   # so is this
 | Text | `"hello"` | Immutable, UTF-8 bytes |
 | Truth | `true`, `false` | Result of comparisons and `not` |
 | List | `[1, 2, 3]`, `["a", "b"]` | One item kind, positions from 1 |
+| Record | `Point with 3 and 4` | Named fields grouped under a kind |
 
 There is no floating point. Integer overflow wraps like two's-complement
 machine arithmetic.
@@ -739,6 +740,40 @@ let shared be a view of loaves
 say item 2 of shared        # 6
 say loaves                  # [3, 6, 9]; loaves is still the owner
 ```
+
+### Records
+
+A record groups named values under one kind. Declare the kind at the top
+level, then make one like a call:
+
+```rusk
+kind Point:
+    x as a number
+    y as a number
+
+let p be Point with 3 and 4
+say field x of p        # 3
+say p                   # Point(x: 3, y: 4)
+
+set field x of p to 7
+say p                   # Point(x: 7, y: 4)
+
+let q be copy of p
+say field y of q        # 4
+```
+
+Fields can be numbers, text, or truth values. A kind is a type too, so a
+function can take one:
+
+```rusk
+to shift with p as a record Point and by as a number:
+    give back Point with ((field x of p) + by) and (field y of p)
+
+say shift with p and 10     # Point(x: 17, y: 4)
+```
+
+`kind` declarations live at the top level. A record is one value: it moves like
+text or a list, and `copy of` makes an independent copy.
 
 ## 6. Lists, growth, and removal
 

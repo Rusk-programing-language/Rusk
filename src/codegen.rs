@@ -216,7 +216,7 @@ pub fn compile_for_with_optimization(
     cg.asm.bl_label("heap_grow");
 
     for stmt in &program.stmts {
-        if matches!(stmt, Stmt::FuncDef { .. }) {
+        if matches!(stmt, Stmt::FuncDef { .. } | Stmt::KindDef { .. }) {
             continue;
         }
         cg.stmt(stmt)?;
@@ -234,6 +234,14 @@ pub fn compile_for_with_optimization(
         } = stmt
         {
             cg.function(name, params, body)?;
+        }
+    }
+
+    // One printer and copier per kind, named after the kind.
+    for stmt in &program.stmts {
+        if let Stmt::KindDef { name, fields, .. } = stmt {
+            cg.emit_kind_printer(name, fields);
+            cg.emit_kind_copier(name, fields);
         }
     }
 
@@ -673,6 +681,17 @@ impl Codegen {
                 *line,
                 "functions have to live at the top level".to_string(),
             )),
+            Stmt::KindDef { line, .. } => {
+                Err(at(*line, "kinds have to live at the top level".to_string()))
+            }
+            Stmt::SetField {
+                record,
+                name,
+                value,
+                line,
+            } => self
+                .set_field(record, name, value)
+                .map_err(|m| at(*line, m)),
             Stmt::Import { line, .. } => Err(at(
                 *line,
                 "this import wasn't resolved — imports only work at the top level".to_string(),
@@ -2002,6 +2021,9 @@ impl Codegen {
                         args.len()
                     ));
                 }
+                if let Some(fields) = sig.kind.clone() {
+                    return self.make_record(name, &fields, args);
+                }
                 let block = self.arg_block(args)?;
                 self.asm.movz_reg(X17, 0);
                 self.asm.bl_label(&format!("fn_{name}"));
@@ -2197,12 +2219,18 @@ impl Codegen {
                     }
                     Ty::Int | Ty::Bool => Ok(ty),
                     Ty::Func(_) => Ok(ty),
+                    Ty::Record(name) => {
+                        let label = format!("copy_{name}");
+                        self.asm.bl_label(&label);
+                        Ok(Ty::Record(name))
+                    }
                     Ty::Nothing => {
                         Err("there's nothing to copy — that function gives nothing back"
                             .to_string())
                     }
                 }
             }
+            Expr::Field { record, name } => self.field(record, name),
             Expr::Argument(index) => {
                 let ty = self.expr(index)?;
                 if ty != Ty::Int {
@@ -2583,6 +2611,11 @@ impl Codegen {
                 let id = self.intern("<function>");
                 self.asm.mov_abs(X0, id);
                 self.emit_print_text(fd);
+            }
+            Ty::Record(name) => {
+                self.asm.mov_imm64(X9, fd);
+                self.asm.bl_label(&format!("print_{name}"));
+                self.emit_newline(fd);
             }
             Ty::Nothing => {}
         }
@@ -4786,6 +4819,132 @@ impl Codegen {
         self.asm.pop_reg(X0);
         self.asm.bl_label("flush_code");
         Ok(())
+    }
+
+    /// Find a field's position and kind in a kind signature.
+    fn kind_field(&self, kind: &str, name: &str) -> Result<(usize, Ty), String> {
+        let Some(sig) = self.funcs.get(kind) else {
+            return Err(format!("I don't know a kind called '{kind}'"));
+        };
+        let Some(fields) = &sig.kind else {
+            return Err(format!("'{kind}' is not a kind"));
+        };
+        for (index, field) in fields.iter().enumerate() {
+            if field.name == name {
+                return Ok((index, field.ty.clone()));
+            }
+        }
+        Err(format!("'{kind}' has no field called '{name}'"))
+    }
+
+    /// Build a record: fields go into an argument block, then a heap block of
+    /// one word per field is filled from it.
+    fn make_record(&mut self, name: &str, fields: &[Param], args: &[Expr]) -> Result<Ty, String> {
+        let block = self.arg_block(args)?;
+        self.asm.mov_imm64(X0, (fields.len() * 8) as u64);
+        self.asm.bl_label("heap_alloc");
+        self.asm.push_reg(X0);
+        for i in 0..fields.len() {
+            // The argument block now sits 16 bytes above the saved record.
+            self.asm.ldr(X1, SP, (16 + i * 8) as u32);
+            self.asm.ldr(X2, SP, 0);
+            self.asm.str(X1, X2, (i * 8) as u32);
+        }
+        self.asm.pop_reg(X0);
+        if block > 0 {
+            self.asm.add_imm(SP, SP, block);
+        }
+        Ok(Ty::Record(name.to_string()))
+    }
+
+    /// `field NAME of RECORD`: load one word from the record block.
+    fn field(&mut self, record: &Expr, name: &str) -> Result<Ty, String> {
+        let ty = self.expr(record)?;
+        let Ty::Record(kind) = ty else {
+            return Err(format!("'field' needs a record, but this is {ty}"));
+        };
+        let (index, field_ty) = self.kind_field(&kind, name)?;
+        self.asm.mov_reg_reg(X1, X0);
+        self.asm.ldr(X0, X1, (index * 8) as u32);
+        Ok(field_ty)
+    }
+
+    /// `set field NAME of RECORD to VALUE`: store one word in the record.
+    fn set_field(&mut self, record: &Expr, name: &str, value: &Expr) -> Result<(), String> {
+        let ty = self.expr(record)?;
+        let Ty::Record(kind) = ty else {
+            return Err(format!("'set field' needs a record, but this is {ty}"));
+        };
+        let (index, field_ty) = self.kind_field(&kind, name)?;
+        self.asm.push_reg(X0);
+        let value_ty = self.expr(value)?;
+        if value_ty != field_ty {
+            return Err(format!(
+                "field '{name}' holds {field_ty}, but the new value is {value_ty}"
+            ));
+        }
+        self.asm.pop_reg(X1);
+        self.asm.str(X0, X1, (index * 8) as u32);
+        Ok(())
+    }
+
+    /// Emit `print_NAME`, which writes a record to the descriptor in X9.
+    fn emit_kind_printer(&mut self, name: &str, fields: &[Param]) {
+        self.asm.label(&format!("print_{name}"));
+        self.asm.sub_imm(SP, SP, 32);
+        self.asm.str(X19, SP, 0);
+        self.asm.str(X30, SP, 8);
+        self.asm.mov_reg_reg(X19, X0);
+        self.emit_write_literal_x9(&format!("{name}("));
+        for (i, field) in fields.iter().enumerate() {
+            if i > 0 {
+                self.emit_write_literal_x9(", ");
+            }
+            self.emit_write_literal_x9(&format!("{}: ", field.name));
+            self.asm.ldr(X0, X19, (i * 8) as u32);
+            match field.ty {
+                Ty::Int => {
+                    self.asm.bl_label("print_int");
+                }
+                Ty::Str => self.emit_write_text_value_x9(),
+                Ty::Bool => {
+                    let l_false = self.new_label("kind_false");
+                    let l_done = self.new_label("kind_done");
+                    self.asm.cmp_reg_reg(X0, XZR);
+                    self.asm.bcond_label(CC_EQ, &l_false);
+                    self.emit_write_literal_x9("true");
+                    self.asm.b_label(&l_done);
+                    self.asm.label(&l_false);
+                    self.emit_write_literal_x9("false");
+                    self.asm.label(&l_done);
+                }
+                _ => {}
+            }
+        }
+        self.emit_write_literal_x9(")");
+        self.asm.ldr(X19, SP, 0);
+        self.asm.ldr(X30, SP, 8);
+        self.asm.add_imm(SP, SP, 32);
+        self.asm.ret();
+    }
+
+    /// Emit `copy_NAME`, which copies a record block word by word.
+    fn emit_kind_copier(&mut self, name: &str, fields: &[Param]) {
+        self.asm.label(&format!("copy_{name}"));
+        self.asm.sub_imm(SP, SP, 32);
+        self.asm.str(X19, SP, 0);
+        self.asm.str(X30, SP, 8);
+        self.asm.mov_reg_reg(X19, X0);
+        self.asm.mov_imm64(X0, (fields.len() * 8) as u64);
+        self.asm.bl_label("heap_alloc");
+        for i in 0..fields.len() {
+            self.asm.ldr(X1, X19, (i * 8) as u32);
+            self.asm.str(X1, X0, (i * 8) as u32);
+        }
+        self.asm.ldr(X19, SP, 0);
+        self.asm.ldr(X30, SP, 8);
+        self.asm.add_imm(SP, SP, 32);
+        self.asm.ret();
     }
 
     /// `set byte at ADDRESS to VALUE`: one byte store into mapped memory.

@@ -41,6 +41,7 @@ Blank lines are ignored.
 | Truth | `true`, `false` | The result of comparisons and `not` |
 | List | `[1, 2, 3]`, `["a", "b"]`, `[[1], [2]]` | Growable, one kind of item, positions count from 1; lists may nest |
 | Function | `the function double`, `a function with n as a number: ...` | A named function or closure; called with `call ... with ...` |
+| Record | `Point with 3 and 4` | Named fields grouped under a `kind`; see §10.1 |
 
 Numbers are integers only. There is no floating point in v1.1.
 
@@ -808,6 +809,43 @@ to make_adder with n as a number:
 let add5 be make_adder with 5
 say call add5 with 10         # 15
 ```
+
+### 10.1 Kinds and records
+
+A `kind` groups named fields into one type. It is declared at the top level,
+with one indented field per line:
+
+```rusk
+kind Point:
+    x as a number
+    y as a number
+```
+
+The kind's name is also its constructor, called with the field values in
+order. Field names are read with `field NAME of RECORD` and changed with
+`set field NAME of RECORD to VALUE`:
+
+```rusk
+let p be Point with 3 and 4
+say field x of p             # 3
+say p                        # Point(x: 3, y: 4)
+set field y of p to 9
+say p                        # Point(x: 3, y: 9)
+```
+
+Rules:
+
+- A field is a number, text, or a truth value. Lists, functions, and other
+  records are not field kinds yet.
+- A kind name is a type: `as a record Point` in a parameter list accepts one.
+  `Point` on its own is an error; it must be called with `with`.
+- A record is a single owned value, like text or a list. It moves on assignment
+  and arguments, and `copy of` makes an independent block copy.
+- Reading a field leaves the record usable. A text field read is shared with
+  the record; text is immutable, so that is safe.
+- `say` prints `Kind(field: value, ...)`. Records cannot be compared, and a
+  list cannot hold them yet.
+- `set field` needs an owned record, like `set item` needs an owned list.
 
 ## 11. Imports
 

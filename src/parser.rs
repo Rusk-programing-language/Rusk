@@ -438,6 +438,14 @@ impl Parser {
             });
         }
 
+        if self.is_word("kind") {
+            self.bump();
+            let name = self.name("after 'kind'")?;
+            self.need(Tok::Colon, "after the kind name,")?;
+            let fields = self.kind_fields()?;
+            return Ok(Stmt::KindDef { name, fields, line });
+        }
+
         if self.is_word("give") {
             self.bump();
             self.need_word("back", "after 'give',")?;
@@ -705,6 +713,24 @@ impl Parser {
                     line,
                 });
             }
+            if self.is_word("field")
+                && matches!(self.peek_at(1), Tok::Ident(_))
+                && matches!(self.peek_at(2), Tok::Ident(s) if s == "of")
+            {
+                self.bump(); // "field"
+                let name = self.name("after 'set field'")?;
+                self.bump(); // "of"
+                let record = self.primary()?;
+                self.need_word("to", "after the record in 'set field',")?;
+                let value = self.expr(true)?;
+                self.end_of_line()?;
+                return Ok(Stmt::SetField {
+                    record,
+                    name,
+                    value,
+                    line,
+                });
+            }
             if self.eat_word("byte") {
                 self.need_word("at", "after 'set byte',")?;
                 let address = self.expr(false)?;
@@ -841,6 +867,11 @@ impl Parser {
                     self.bump();
                     let ft = self.func_type_tail(after)?;
                     return Ok(Ty::Func(std::rc::Rc::new(ft)));
+                }
+                if word == "record" {
+                    self.bump();
+                    let name = self.name("after 'record'")?;
+                    return Ok(Ty::Record(name));
                 }
                 if word == "truth" {
                     self.bump();
@@ -1060,6 +1091,44 @@ impl Parser {
             self.line(),
             self.peek().describe()
         ))
+    }
+
+    /// The indented `field as TYPE` lines of a kind declaration.
+    fn kind_fields(&mut self) -> Result<Vec<Param>, String> {
+        self.need(Tok::Newline, "after the ':' on this kind line,")?;
+        self.need(Tok::Indent, "to open the fields of this kind,")?;
+        let mut fields = Vec::new();
+        loop {
+            while self.peek() == &Tok::Newline {
+                self.bump();
+            }
+            match self.peek() {
+                Tok::Dedent => {
+                    self.bump();
+                    break;
+                }
+                Tok::Eof => {
+                    return Err(format!(
+                        "line {}: this kind never finishes its fields",
+                        self.line()
+                    ))
+                }
+                _ => {}
+            }
+            let name = self.name("for a field name")?;
+            self.need_word("as", &format!("after the field '{name}',"))?;
+            if !self.eat_word("a") {
+                self.eat_word("an");
+            }
+            let ty = self.type_name(&format!("for the field '{name}',"))?;
+            self.end_of_line()?;
+            fields.push(Param {
+                name,
+                ty,
+                borrowed: false,
+            });
+        }
+        Ok(fields)
     }
 
     fn block(&mut self, what: &str) -> Result<Vec<Stmt>, String> {
@@ -1533,6 +1602,19 @@ impl Parser {
                     self.bump(); // "at"
                     let address = self.primary()?;
                     return Ok(Expr::ByteAt(Box::new(address)));
+                }
+                if word == "field"
+                    && matches!(self.peek_at(1), Tok::Ident(_))
+                    && matches!(self.peek_at(2), Tok::Ident(s) if s == "of")
+                {
+                    self.bump(); // "field"
+                    let name = self.name("after 'field'")?;
+                    self.bump(); // "of"
+                    let record = self.primary()?;
+                    return Ok(Expr::Field {
+                        record: Box::new(record),
+                        name,
+                    });
                 }
                 if word == "reserve" {
                     self.bump(); // "reserve"

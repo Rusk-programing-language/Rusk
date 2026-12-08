@@ -40,6 +40,13 @@ enum Value {
     /// A list is owned by one name at a time, just as a pointer is moved in a
     /// baked program. `copy of` makes a new list instead of aliasing.
     Array(Rc<RefCell<Vec<Value>>>),
+    /// A record: named fields shared through the handle so `set field` can
+    /// change it in place, like a list.
+    Record {
+        kind: String,
+        names: Rc<Vec<String>>,
+        fields: Rc<RefCell<Vec<Value>>>,
+    },
     /// A named function or closure. Captures are shared: scalars were copied
     /// away, and lists keep the same `Rc` the enclosing scope holds.
     Func(Rc<FuncValue>),
@@ -68,6 +75,19 @@ impl Value {
                 let items = items.borrow();
                 let parts: Vec<String> = items.iter().map(Value::display).collect();
                 format!("[{}]", parts.join(", "))
+            }
+            Value::Record {
+                kind,
+                names,
+                fields,
+            } => {
+                let fields = fields.borrow();
+                let parts: Vec<String> = fields
+                    .iter()
+                    .enumerate()
+                    .map(|(i, value)| format!("{}: {}", names[i], value.display()))
+                    .collect();
+                format!("{kind}({})", parts.join(", "))
             }
             Value::Func(_) => "<function>".to_string(),
             Value::Nothing => "nothing".to_string(),
@@ -418,6 +438,39 @@ impl Session {
                 items[index as usize - 1] = v;
                 Ok(Flow::Normal)
             }
+            Stmt::SetField {
+                record,
+                name,
+                value,
+                ..
+            } => {
+                let record = self.eval(record, env)?;
+                let value = self.eval(value, env)?;
+                match record {
+                    Value::Record { kind, fields, .. } => {
+                        let index = self
+                            .sigs
+                            .get(&kind)
+                            .and_then(|sig| sig.kind.as_ref())
+                            .and_then(|fields| fields.iter().position(|field| &field.name == name));
+                        match index {
+                            Some(index) => {
+                                fields.borrow_mut()[index] = value;
+                                Ok(Flow::Normal)
+                            }
+                            None => Err(format!(
+                                "line {}: '{kind}' has no field called '{name}'",
+                                self.line
+                            )),
+                        }
+                    }
+                    other => Err(format!(
+                        "line {}: 'set field' needs a record, but this is {}",
+                        self.line,
+                        kind_name(&other)
+                    )),
+                }
+            }
             Stmt::AddTo { value, name, .. } => {
                 if self.constants.contains(name) {
                     return Err(format!(
@@ -680,6 +733,7 @@ impl Session {
             Stmt::ForEachIn {
                 name, array, body, ..
             } => self.exec_for_each_in(name, array, body, env),
+            Stmt::KindDef { .. } => Ok(Flow::Normal),
             Stmt::FuncDef {
                 name, params, body, ..
             } => {
@@ -843,6 +897,19 @@ impl Session {
                 ))
             }
             Expr::Call(name, args) => {
+                // A kind's constructor has the same shape as a call.
+                if let Some(fields) = self.sigs.get(name).and_then(|sig| sig.kind.clone()) {
+                    let names: Vec<String> = fields.iter().map(|field| field.name.clone()).collect();
+                    let mut values = Vec::with_capacity(fields.len());
+                    for arg in args {
+                        values.push(self.eval(arg, env)?);
+                    }
+                    return Ok(Value::Record {
+                        kind: name.clone(),
+                        names: Rc::new(names),
+                        fields: Rc::new(RefCell::new(values)),
+                    });
+                }
                 // `f with 1` reads like a named call, but `f` may hold a
                 // function value. Prefer the named function when there is one.
                 if !self.funcs.contains_key(name) {
@@ -976,12 +1043,48 @@ impl Session {
                 }
                 Value::Int(n) => Ok(Value::Int(n)),
                 Value::Bool(b) => Ok(Value::Bool(b)),
+                Value::Record {
+                    kind,
+                    names,
+                    fields,
+                } => {
+                    let copied = fields.borrow().iter().map(copy_value).collect();
+                    Ok(Value::Record {
+                        kind,
+                        names,
+                        fields: Rc::new(RefCell::new(copied)),
+                    })
+                }
                 Value::Func(func) => Ok(Value::Func(func)),
                 Value::Nothing => Err(format!(
                     "line {}: there's nothing to copy — that function gives nothing back",
                     self.line
                 )),
             },
+            Expr::Field { record, name } => {
+                let value = self.eval(record, env)?;
+                match value {
+                    Value::Record { kind, fields, .. } => {
+                        let index = self
+                            .sigs
+                            .get(&kind)
+                            .and_then(|sig| sig.kind.as_ref())
+                            .and_then(|fields| fields.iter().position(|field| &field.name == name));
+                        match index {
+                            Some(index) => Ok(fields.borrow()[index].clone()),
+                            None => Err(format!(
+                                "line {}: '{kind}' has no field called '{name}'",
+                                self.line
+                            )),
+                        }
+                    }
+                    other => Err(format!(
+                        "line {}: 'field' needs a record, but this is {}",
+                        self.line,
+                        kind_name(&other)
+                    )),
+                }
+            }
             Expr::Item(index, array) => {
                 let index = self.eval_int(index, env)?;
                 let items = match self.eval(array, env)? {
@@ -1721,6 +1824,18 @@ fn copy_value(value: &Value) -> Value {
             let copied = items.borrow().iter().map(copy_value).collect();
             Value::Array(Rc::new(RefCell::new(copied)))
         }
+        Value::Record {
+            kind,
+            names,
+            fields,
+        } => {
+            let copied = fields.borrow().iter().map(copy_value).collect();
+            Value::Record {
+                kind: kind.clone(),
+                names: names.clone(),
+                fields: Rc::new(RefCell::new(copied)),
+            }
+        }
         Value::Func(func) => Value::Func(func.clone()),
         Value::Nothing => Value::Nothing,
     }
@@ -1743,6 +1858,7 @@ fn kind_name(value: &Value) -> &'static str {
         Value::Str(_) => "text",
         Value::Bool(_) => "a truth value",
         Value::Array(_) => "a list",
+        Value::Record { .. } => "a record",
         Value::Func(_) => "a function",
         Value::Nothing => "nothing",
     }
@@ -1791,6 +1907,21 @@ fn write_value_impl<W: Write>(out: &mut W, value: &Value, newline: bool) -> io::
                 write_value_to(out, item)?;
             }
             out.write_all(b"]")?;
+        }
+        Value::Record {
+            kind,
+            names,
+            fields,
+        } => {
+            write!(out, "{kind}(")?;
+            for (i, item) in fields.borrow().iter().enumerate() {
+                if i > 0 {
+                    out.write_all(b", ")?;
+                }
+                write!(out, "{}: ", names[i])?;
+                write_value_to(out, item)?;
+            }
+            out.write_all(b")")?;
         }
         Value::Func(_) => out.write_all(b"<function>")?,
         Value::Nothing => {}
@@ -1849,6 +1980,21 @@ fn write_value_to<W: Write>(out: &mut W, value: &Value) -> io::Result<()> {
                 write_value_to(out, item)?;
             }
             out.write_all(b"]")?;
+        }
+        Value::Record {
+            kind,
+            names,
+            fields,
+        } => {
+            write!(out, "{kind}(")?;
+            for (i, item) in fields.borrow().iter().enumerate() {
+                if i > 0 {
+                    out.write_all(b", ")?;
+                }
+                write!(out, "{}: ", names[i])?;
+                write_value_to(out, item)?;
+            }
+            out.write_all(b")")?;
         }
         Value::Func(_) => out.write_all(b"<function>")?,
         Value::Nothing => {}

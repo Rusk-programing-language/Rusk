@@ -95,6 +95,10 @@ fn fold_expr(expr: Expr, stats: &mut Stats) -> Expr {
             }
         }
         Expr::Copy(inner) => Expr::Copy(Box::new(fold_expr(*inner, stats))),
+        Expr::Field { record, name } => Expr::Field {
+            record: Box::new(fold_expr(*record, stats)),
+            name,
+        },
         Expr::View(inner) => Expr::View(Box::new(fold_expr(*inner, stats))),
         Expr::Array(items) => Expr::Array(fold_list(items, stats)),
         Expr::Call(name, args) => Expr::Call(name, fold_list(args, stats)),
@@ -290,6 +294,18 @@ fn funcdefs(stmts: Vec<Stmt>) -> Vec<Stmt> {
 
 fn optimize_stmt(stmt: Stmt, stats: &mut Stats) -> Stmt {
     match stmt {
+        Stmt::KindDef { name, fields, line } => Stmt::KindDef { name, fields, line },
+        Stmt::SetField {
+            record,
+            name,
+            value,
+            line,
+        } => Stmt::SetField {
+            record: fold_expr(record, stats),
+            name,
+            value: fold_expr(value, stats),
+            line,
+        },
         Stmt::Say(expr, line) => Stmt::Say(fold_expr(expr, stats), line),
         Stmt::Let { name, value, line } => Stmt::Let {
             name,

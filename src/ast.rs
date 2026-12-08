@@ -146,6 +146,8 @@ impl Elem {
             Ty::Bool => Some(Elem::BOOL),
             Ty::Array(elem) => Some(elem.nested()),
             Ty::Func(ft) => Some(Elem::function(ft.clone())),
+            // Lists of records are not supported yet.
+            Ty::Record(_) => None,
             Ty::Nothing => None,
         }
     }
@@ -218,6 +220,9 @@ pub enum Ty {
     Array(Elem),
     /// A callable value: a pointer to `[code][capture count][capture...]`.
     Func(Rc<FuncTy>),
+    /// A named record: a heap block of 8-byte fields. The field names and
+    /// kinds live in the kind table keyed by this name.
+    Record(String),
     /// What a function "gives back" when it uses no `give back` at all.
     Nothing,
 }
@@ -239,6 +244,7 @@ impl fmt::Display for Ty {
             Ty::Bool => write!(f, "a truth value"),
             Ty::Array(elem) => write!(f, "a list of {}", elem.plural()),
             Ty::Func(ft) => write!(f, "{ft}"),
+            Ty::Record(name) => write!(f, "a {name}"),
             Ty::Nothing => write!(f, "nothing"),
         }
     }
@@ -293,6 +299,11 @@ pub enum Expr {
     Item(Box<Expr>, Box<Expr>),
     /// `copy of VALUE` — a fresh copy of text or a list.
     Copy(Box<Expr>),
+    /// `field NAME of RECORD` — one named field.
+    Field {
+        record: Box<Expr>,
+        name: String,
+    },
     /// `argument N` — command-line argument N, counting from 1.
     Argument(Box<Expr>),
     /// `number of arguments` — how many command-line arguments were given.
@@ -499,6 +510,19 @@ pub enum Stmt {
         value: Expr,
         line: usize,
     },
+    /// `kind NAME:` followed by one indented `field as TYPE` per line.
+    KindDef {
+        name: String,
+        fields: Vec<Param>,
+        line: usize,
+    },
+    /// `set field NAME of RECORD to VALUE`.
+    SetField {
+        record: Expr,
+        name: String,
+        value: Expr,
+        line: usize,
+    },
     /// `make code ready at ADDRESS for N bytes` — flush the instruction cache.
     FlushCode {
         address: Expr,
@@ -644,6 +668,7 @@ fn collect_free_expr(
         | Expr::ReadFrom { socket: inner, .. }
         | Expr::MapCode(inner)
         | Expr::ByteAt(inner)
+        | Expr::Field { record: inner, .. }
         | Expr::Unary(_, inner) => collect_free_expr(inner, bound, free, seen),
         Expr::Letter(a, b)
         | Expr::Item(a, b)
@@ -802,6 +827,10 @@ fn collect_free_stmts(
                 collect_free_expr(address, bound, free, seen);
                 collect_free_expr(count, bound, free, seen);
             }
+            Stmt::SetField { record, value, .. } => {
+                collect_free_expr(record, bound, free, seen);
+                collect_free_expr(value, bound, free, seen);
+            }
             Stmt::RawTerminal { .. } => {}
             Stmt::GuiShow(expr, _) | Stmt::GuiMessage(expr, _) => {
                 collect_free_expr(expr, bound, free, seen)
@@ -848,7 +877,10 @@ fn collect_free_stmts(
                 collect_free_stmts(body, &mut inner, free, seen);
             }
             // A named function is not a closure: it cannot see these locals.
-            Stmt::FuncDef { .. } | Stmt::Import { .. } | Stmt::Export { .. } => {}
+            Stmt::FuncDef { .. }
+            | Stmt::KindDef { .. }
+            | Stmt::Import { .. }
+            | Stmt::Export { .. } => {}
             Stmt::Break(_) | Stmt::Continue(_) => {}
         }
     }
@@ -874,6 +906,8 @@ impl Stmt {
             | Stmt::Close { line, .. }
             | Stmt::SetByte { line, .. }
             | Stmt::FlushCode { line, .. }
+            | Stmt::KindDef { line, .. }
+            | Stmt::SetField { line, .. }
             | Stmt::RawTerminal { line, .. }
             | Stmt::GuiShow(_, line)
             | Stmt::GuiSetText { line, .. }

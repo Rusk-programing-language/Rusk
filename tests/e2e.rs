@@ -2058,6 +2058,50 @@ fn native_calls_run_written_code() {
 }
 
 #[test]
+fn records_hold_and_change_named_fields() {
+    let src = concat!(
+        "kind Point:\n",
+        "    x as a number\n",
+        "    y as a number\n",
+        "\n",
+        "kind Person:\n",
+        "    name as text\n",
+        "    admin as a truth value\n",
+        "\n",
+        "let p be Point with 3 and 4\n",
+        "say p\n",
+        "say field x of p\n",
+        "set field x of p to 7\n",
+        "say p\n",
+        "let q be copy of p\n",
+        "say q\n",
+        "let person be Person with \"Ada\" and true\n",
+        "say person\n",
+        "set field name of person to \"Grace\"\n",
+        "say field name of person\n",
+        "\n",
+        "to add with a as a record Point and b as a record Point:\n",
+        "    give back Point with ((field x of a) + (field x of b)) and ((field y of a) + (field y of b))\n",
+        "say add with p and q\n",
+    );
+    let (stdout, stderr, code) = run_full("records", src);
+    assert_eq!(
+        stdout,
+        concat!(
+            "Point(x: 3, y: 4)\n",
+            "3\n",
+            "Point(x: 7, y: 4)\n",
+            "Point(x: 7, y: 4)\n",
+            "Person(name: Ada, admin: true)\n",
+            "Grace\n",
+            "Point(x: 14, y: 8)\n",
+        )
+    );
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn the_wheat_layout_widgets_run_together() {
     let src = concat!(
         "import \"wheat/list\"\n",
