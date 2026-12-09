@@ -1,0 +1,266 @@
+# loader.rk — a small ELF shared-object loader written in Rusk.
+#
+# It maps a Linux ELF64 shared object into this process, applies the relative
+# relocations it finds, and can look up exported symbols by name. It is not a
+# dynamic linker: it does not resolve `DT_NEEDED` libraries or external
+# symbols. A self-contained object (one with no dependencies, or whose
+# dependencies are already resolved) loads and runs; an object that needs
+# libc will map, but calling into it before its dependencies exist is
+# undefined. `cffi_load_error` says when the file could not be mapped at all.
+#
+#     import "cffi"
+#     let lib be cffi_load with "/tmp/libanswer.so"
+#     if (field base of lib) is more than 0:
+#         let answer be cffi_find with lib and "answer"
+#         say cffi_call0 with answer
+#
+# The loader reads the file as ordinary Rusk text and copies it byte by byte
+# into memory reserved with `reserve ... bytes of code`, so it needs no libc
+# and no external tools.
+
+kind CffiLibrary:
+    base as a number
+    span as a number
+    path as text
+    error as text
+
+# Little-endian unsigned number of `count` bytes at 1-based `offset`.
+to cffi_uint with data as view of text and offset as number and count as number:
+    let value be 0
+    let factor be 1
+    let i be 0
+    while i is less than count:
+        let byte be byte value of (letter (offset + i) of data)
+        set value to value + byte * factor
+        set factor to factor * 256
+        set i to i + 1
+    give back value
+
+# True when `data` starts with the ELF magic and is long enough for a header.
+to cffi_elf_magic with data as view of text:
+    if length of data is less than 64:
+        give back false
+    give back (byte value of (letter 1 of data)) is 127 and (letter 2 of data) is "E" and (letter 3 of data) is "L" and (letter 4 of data) is "F"
+
+# One field of the ELF header. `field` is a 0-based byte offset.
+to cffi_elf_header with data as view of text and field as number and count as number:
+    give back cffi_uint with data and (field + 1) and count
+
+# One field of program header `index` (counting from 1). `field` is 0-based.
+to cffi_program_header with data as view of text and index as number and field as number and count as number:
+    let offset be cffi_elf_header with data and 32 and 8
+    let size be cffi_elf_header with data and 54 and 2
+    let at be offset + (index - 1) * size + field
+    give back cffi_uint with data and (at + 1) and count
+
+# How many program headers there are.
+to cffi_program_count with data as view of text:
+    give back cffi_elf_header with data and 56 and 2
+
+# The machine number: 183 is AArch64 and 62 is x86-64.
+to cffi_machine with data as view of text:
+    give back cffi_elf_header with data and 18 and 2
+
+# Round down and up to a 4 KiB boundary.
+to cffi_page_down with n as number:
+    give back n - (n / 4096) * 4096
+
+to cffi_page_up with n as number:
+    let extra be n - (n / 4096) * 4096
+    if extra is 0:
+        give back n
+    give back n + (4096 - extra)
+
+# The lowest virtual address that must be mapped and the total span, as
+# `[low, span]`. Gives `[0, 0]` when there is nothing to load.
+to cffi_load_span with data as view of text:
+    let low be -1
+    let high be 0
+    let count be cffi_program_count with data
+    let i be 1
+    while i is at most count:
+        if (cffi_program_header with data and i and 0 and 4) is 1:
+            let start be cffi_page_down with (cffi_program_header with data and i and 16 and 8)
+            let finish be cffi_page_up with ((cffi_program_header with data and i and 16 and 8) + (cffi_program_header with data and i and 40 and 8))
+            if low is less than 0 or start is less than low:
+                set low to start
+            if finish is more than high:
+                set high to finish
+        set i to i + 1
+    if low is less than 0:
+        give back [0, 0]
+    give back [low, high - low]
+
+# The virtual address of the dynamic table, or 0.
+to cffi_dynamic_address with data as view of text:
+    let count be cffi_program_count with data
+    let i be 1
+    while i is at most count:
+        if (cffi_program_header with data and i and 0 and 4) is 2:
+            give back cffi_program_header with data and i and 16 and 8
+        set i to i + 1
+    give back 0
+
+# One entry from the loaded dynamic table. `tag` is a DT_ constant.
+to cffi_dynamic_entry with base as number and dynamic as number and tag as number:
+    let cursor be base + dynamic
+    let limit be 4096
+    let seen be 0
+    while seen is less than limit:
+        let current be number at cursor
+        if current is 0:
+            give back 0
+        if current is tag:
+            give back number at (cursor + 8)
+        set cursor to cursor + 16
+        set seen to seen + 1
+    give back 0
+
+# Load a shared object. The record's base is 0 on failure and `error` says why.
+to cffi_load with path as view of text:
+    if not (file exists path):
+        give back CffiLibrary with 0 and 0 and copy of path and "that file does not exist"
+    let data be read file path
+    if not (cffi_elf_magic with data):
+        give back CffiLibrary with 0 and 0 and copy of path and "that file is not an ELF object"
+    let pair be cffi_load_span with data
+    let low be item 1 of pair
+    let span be item 2 of pair
+    if span is 0:
+        give back CffiLibrary with 0 and 0 and copy of path and "that ELF has nothing to load"
+    let mapping be reserve span bytes of code
+    if mapping is 0:
+        give back CffiLibrary with 0 and 0 and copy of path and "there was no memory for it"
+    let base be mapping - low
+
+    # Copy every PT_LOAD segment into place. The rest of the mapping is zero.
+    let count be cffi_program_count with data
+    let i be 1
+    while i is at most count:
+        if (cffi_program_header with data and i and 0 and 4) is 1:
+            let offset be cffi_program_header with data and i and 8 and 8
+            let address be cffi_program_header with data and i and 16 and 8
+            let size be cffi_program_header with data and i and 32 and 8
+            let j be 0
+            while j is less than size:
+                let source be letter (offset + j + 1) of data
+                set byte at (base + address + j) to (byte value of source)
+                set j to j + 1
+        set i to i + 1
+
+    # Apply the RELATIVE relocations. Other kinds need other libraries.
+    let dynamic be cffi_dynamic_address with data
+    if dynamic is not 0:
+        let rela be cffi_dynamic_entry with base and dynamic and 7
+        let relasz be cffi_dynamic_entry with base and dynamic and 8
+        let relaent be cffi_dynamic_entry with base and dynamic and 9
+        if relaent is 0:
+            set relaent to 24
+        let relative be 8
+        if (cffi_machine with data) is 183:
+            set relative to 1027
+        let k be 0
+        while k is less than relasz:
+            let entry be base + rela + k
+            let where be number at entry
+            let info be number at (entry + 8)
+            let addend be number at (entry + 16)
+            let kind be info - (info / 4294967296) * 4294967296
+            if kind is relative:
+                set number at (base + where) to (base + addend)
+            set k to k + relaent
+    give back CffiLibrary with base and span and copy of path and ""
+
+# True when a loaded library is usable.
+to cffi_library_ok with library as a view of a record CffiLibrary:
+    give back (field base of library) is more than 0
+
+# The address of an exported symbol, or 0 when it is not found. Only objects
+# with a DT_HASH table are searched, which keeps the symbol count exact.
+to cffi_find with library as a view of a record CffiLibrary and name as view of text:
+    let base be field base of library
+    if base is at most 0:
+        give back 0
+    let data be read file (field path of library)
+    let dynamic be cffi_dynamic_address with data
+    if dynamic is 0:
+        give back 0
+    let hash be cffi_dynamic_entry with base and dynamic and 4
+    let strtab be cffi_dynamic_entry with base and dynamic and 5
+    let symtab be cffi_dynamic_entry with base and dynamic and 6
+    if hash is 0 or strtab is 0 or symtab is 0:
+        return 0
+    # DT_HASH is [nbucket][nchain] as 32-bit words, so the high half of the
+    # first 64-bit read is the symbol count.
+    let count be (number at (base + hash)) / 4294967296
+    let wanted be length of name
+    let i be 1
+    while i is less than count:
+        let symbol be base + symtab + i * 24
+        let raw be number at symbol
+        let name_offset be raw - (raw / 4294967296) * 4294967296
+        if name_offset is not 0:
+            let text be base + strtab + name_offset
+            let same be true
+            let j be 1
+            while j is at most wanted and same:
+                if (byte at (text + j - 1)) is not (byte value of (letter j of name)):
+                    set same to false
+                set j to j + 1
+            if same and (byte at (text + wanted)) is 0:
+                let value be number at (symbol + 8)
+                if value is not 0:
+                    give back base + value
+                give back 0
+        set i to i + 1
+    give back 0
+
+# The `DT_NEEDED` names of a loaded library, in order. These are the libraries
+# a real dynamic linker would have to load first.
+to cffi_needed with library as a view of a record CffiLibrary:
+    let base be field base of library
+    let out be an empty list of text
+    if base is at most 0:
+        give back out
+    let data be read file (field path of library)
+    let dynamic be cffi_dynamic_address with data
+    if dynamic is 0:
+        give back out
+    let strtab be cffi_dynamic_entry with base and dynamic and 5
+    if strtab is 0:
+        give back out
+    let cursor be base + dynamic
+    let seen be 0
+    while seen is less than 4096:
+        let tag be number at cursor
+        if tag is 0:
+            break
+        if tag is 1:
+            let name_offset be number at (cursor + 8)
+            add (cffi_dyn_text with (base + strtab + name_offset)) to out
+        set cursor to cursor + 16
+        set seen to seen + 1
+    give back out
+
+# Read a NUL-terminated byte string as text. Printable ASCII only, which is
+# what library names use; other bytes become '?'.
+to cffi_dyn_text with address as number:
+    let out be ""
+    let i be 0
+    let done be false
+    while not done and i is less than 4096:
+        let value be byte at (address + i)
+        if value is 0:
+            set done to true
+        otherwise:
+            set out to out + (cffi_char with value)
+            set i to i + 1
+    give back out
+
+# One printable character for a byte value, or '?'.
+to cffi_char with value as number:
+    if value is 32:
+        give back " "
+    if value is more than 32 and value is less than 127:
+        give back letter (value - 31) of " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    give back "?"

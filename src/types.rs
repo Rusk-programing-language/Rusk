@@ -540,6 +540,14 @@ fn infer_stmts(
                 infer_number(address, "set byte", "an address", scope, sigs, *line)?;
                 infer_number(value, "set byte", "a byte value", scope, sigs, *line)?;
             }
+            Stmt::SetNumber {
+                address,
+                value,
+                line,
+            } => {
+                infer_number(address, "set number", "an address", scope, sigs, *line)?;
+                infer_number(value, "set number", "a number", scope, sigs, *line)?;
+            }
             Stmt::FlushCode {
                 address,
                 count,
@@ -1228,6 +1236,26 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
                 if t != Ty::Int {
                     return Err(format!(
                         "'byte at' needs an address as a number, but this is {t}"
+                    ));
+                }
+            }
+            Ok(Some(Ty::Int))
+        }
+        Expr::ByteValue(text) => {
+            let t = type_of(text, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Str {
+                    return Err(format!("'byte value of' needs text, but this is {t}"));
+                }
+            }
+            Ok(Some(Ty::Int))
+        }
+        Expr::NumberAt(address) => {
+            let t = type_of(address, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Int {
+                    return Err(format!(
+                        "'number at' needs an address as a number, but this is {t}"
                     ));
                 }
             }

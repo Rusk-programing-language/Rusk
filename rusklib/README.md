@@ -74,7 +74,7 @@ the language's own file primitives instead. The canonical source is
 | `env/env.rk` | `env_` | environment reads, fallbacks, defaulted numbers, truth flags, home/path/temp |
 | `io/io.rk` | `io_` | non-blocking waits and reads over descriptors, ready checks, draining |
 | `rsktrace/rsktrace.rk` | `rsktrace_` | timestamped trace lines, spans, rendering, emitting, and writing |
-| `cffi/cffi.rk` | `cffi_` | low-level native calls: executable memory, byte writes, cache publish, C-ABI calls |
+| `cffi/cffi.rk` | `cffi_` | low-level native calls: executable memory, byte writes, cache publish, C-ABI calls, and a small ELF loader |
 | `rskffi/rskffi.rk` | `rskffi_` | a friendlier wrapper over `cffi` with list-based calls |
 
 Rusk has no native TLS, DNS, clock, or hashing primitive. `http` uses `curl`

@@ -512,6 +512,15 @@ impl Rewriter<'_> {
                 value: self.expr(value, locals),
                 line,
             },
+            Stmt::SetNumber {
+                address,
+                value,
+                line,
+            } => Stmt::SetNumber {
+                address: self.expr(address, locals),
+                value: self.expr(value, locals),
+                line,
+            },
             Stmt::FlushCode {
                 address,
                 count,
@@ -752,6 +761,8 @@ impl Rewriter<'_> {
             },
             Expr::MapCode(count) => Expr::MapCode(Box::new(self.expr(*count, locals))),
             Expr::ByteAt(address) => Expr::ByteAt(Box::new(self.expr(*address, locals))),
+            Expr::ByteValue(text) => Expr::ByteValue(Box::new(self.expr(*text, locals))),
+            Expr::NumberAt(address) => Expr::NumberAt(Box::new(self.expr(*address, locals))),
             Expr::CallForeign { address, args } => Expr::CallForeign {
                 address: Box::new(self.expr(*address, locals)),
                 args: args.into_iter().map(|arg| self.expr(arg, locals)).collect(),

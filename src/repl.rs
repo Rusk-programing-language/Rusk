@@ -648,6 +648,16 @@ impl Session {
                 }
                 Ok(Flow::Normal)
             }
+            Stmt::SetNumber { address, value, .. } => {
+                let address = self.eval_int(address, env)?;
+                let value = self.eval_int(value, env)?;
+                if address > 0 {
+                    unsafe {
+                        (address as *mut i64).write(value);
+                    }
+                }
+                Ok(Flow::Normal)
+            }
             // The interactive session has no executable mappings to flush.
             Stmt::FlushCode { .. } => Ok(Flow::Normal),
             Stmt::GuiShow(window, _) => {
@@ -1305,6 +1315,22 @@ impl Session {
                 }
                 let value = unsafe { (address as *const u8).read() };
                 Ok(Value::Int(i64::from(value)))
+            }
+            Expr::ByteValue(text) => match self.eval(text, env)? {
+                Value::Str(bytes) => Ok(Value::Int(bytes.first().copied().unwrap_or(0) as i64)),
+                other => Err(format!(
+                    "line {}: 'byte value of' needs text, but this is {}",
+                    self.line,
+                    kind_name(&other)
+                )),
+            },
+            Expr::NumberAt(address) => {
+                let address = self.eval_int(address, env)?;
+                if address <= 0 {
+                    return Ok(Value::Int(0));
+                }
+                let value = unsafe { (address as *const i64).read() };
+                Ok(Value::Int(value))
             }
             Expr::CallForeign { address, args } => {
                 let address = self.eval_int(address, env)?;

@@ -353,6 +353,10 @@ pub enum Expr {
     MapCode(Box<Expr>),
     /// `byte at ADDRESS` — one byte of memory, as a number.
     ByteAt(Box<Expr>),
+    /// `byte value of TEXT` — the first byte of text, as a number.
+    ByteValue(Box<Expr>),
+    /// `number at ADDRESS` — eight bytes of memory, as a number.
+    NumberAt(Box<Expr>),
     /// `call foreign ADDRESS with A and B` — call native code at an address.
     CallForeign {
         address: Box<Expr>,
@@ -506,6 +510,12 @@ pub enum Stmt {
     },
     /// `set byte at ADDRESS to VALUE`.
     SetByte {
+        address: Expr,
+        value: Expr,
+        line: usize,
+    },
+    /// `set number at ADDRESS to VALUE`.
+    SetNumber {
         address: Expr,
         value: Expr,
         line: usize,
@@ -668,6 +678,8 @@ fn collect_free_expr(
         | Expr::ReadFrom { socket: inner, .. }
         | Expr::MapCode(inner)
         | Expr::ByteAt(inner)
+        | Expr::ByteValue(inner)
+        | Expr::NumberAt(inner)
         | Expr::Field { record: inner, .. }
         | Expr::Unary(_, inner) => collect_free_expr(inner, bound, free, seen),
         Expr::Letter(a, b)
@@ -819,7 +831,7 @@ fn collect_free_stmts(
             Stmt::Close { socket, .. } => {
                 collect_free_expr(socket, bound, free, seen);
             }
-            Stmt::SetByte { address, value, .. } => {
+            Stmt::SetByte { address, value, .. } | Stmt::SetNumber { address, value, .. } => {
                 collect_free_expr(address, bound, free, seen);
                 collect_free_expr(value, bound, free, seen);
             }
@@ -905,6 +917,7 @@ impl Stmt {
             | Stmt::Send { line, .. }
             | Stmt::Close { line, .. }
             | Stmt::SetByte { line, .. }
+            | Stmt::SetNumber { line, .. }
             | Stmt::FlushCode { line, .. }
             | Stmt::KindDef { line, .. }
             | Stmt::SetField { line, .. }

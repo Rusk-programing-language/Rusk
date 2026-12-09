@@ -2057,6 +2057,136 @@ fn native_calls_run_written_code() {
     assert_eq!(code, 0);
 }
 
+/// Build a tiny dependency-free ELF64 shared object for the host backend.
+/// It exports `answer`, which returns 42, and has one RELATIVE relocation
+/// writing 0x1234 into a data word at virtual address 0x1600.
+fn build_test_shared_object(aarch64: bool) -> Vec<u8> {
+    fn put16(buf: &mut [u8], at: usize, value: u16) {
+        buf[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    }
+    fn put32(buf: &mut [u8], at: usize, value: u32) {
+        buf[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    fn put64(buf: &mut [u8], at: usize, value: u64) {
+        buf[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+
+    let code: &[u8] = if aarch64 {
+        // mov w0, #42; ret
+        &[0x40, 0x05, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6]
+    } else {
+        // mov eax, 42; ret
+        &[0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3]
+    };
+    let machine: u16 = if aarch64 { 183 } else { 62 };
+    let dynamic_vaddr = 0x1200u64;
+
+    let mut buf = vec![0u8; 0x608];
+    buf[0..4].copy_from_slice(b"\x7fELF");
+    buf[4] = 2; // ELF64
+    buf[5] = 1; // little endian
+    buf[6] = 1; // version
+    put16(&mut buf, 16, 3); // ET_DYN
+    put16(&mut buf, 18, machine);
+    put32(&mut buf, 20, 1);
+    put64(&mut buf, 24, 0x1100); // entry
+    put64(&mut buf, 32, 64); // program headers
+    put16(&mut buf, 52, 64); // header size
+    put16(&mut buf, 54, 56); // program header size
+    put16(&mut buf, 56, 2); // program header count
+
+    // PT_LOAD covering the whole file at virtual address 0x1000.
+    put32(&mut buf, 64, 1);
+    put32(&mut buf, 68, 7);
+    put64(&mut buf, 72, 0);
+    put64(&mut buf, 80, 0x1000);
+    put64(&mut buf, 88, 0x1000);
+    let file_len = buf.len() as u64;
+    put64(&mut buf, 96, file_len);
+    put64(&mut buf, 104, file_len);
+    put64(&mut buf, 112, 0x1000);
+
+    // PT_DYNAMIC at file offset 0x200.
+    put32(&mut buf, 120, 2);
+    put32(&mut buf, 124, 6);
+    put64(&mut buf, 128, 0x200);
+    put64(&mut buf, 136, dynamic_vaddr);
+    put64(&mut buf, 144, dynamic_vaddr);
+    put64(&mut buf, 152, 0xB0);
+    put64(&mut buf, 160, 0xB0);
+    put64(&mut buf, 168, 8);
+
+    buf[0x100..0x100 + code.len()].copy_from_slice(code);
+
+    let entries: [(u64, u64); 9] = [
+        (4, 0x1300), // DT_HASH
+        (5, 0x1400), // DT_STRTAB
+        (6, 0x1380), // DT_SYMTAB
+        (10, 8),     // DT_STRSZ
+        (11, 24),    // DT_SYMENT
+        (7, 0x1500), // DT_RELA
+        (8, 24),     // DT_RELASZ
+        (9, 24),     // DT_RELAENT
+        (0, 0),      // DT_NULL
+    ];
+    for (i, (tag, value)) in entries.iter().enumerate() {
+        put64(&mut buf, 0x200 + i * 16, *tag);
+        put64(&mut buf, 0x200 + i * 16 + 8, *value);
+    }
+
+    // DT_HASH: one bucket, two symbols.
+    put32(&mut buf, 0x300, 1);
+    put32(&mut buf, 0x304, 2);
+    put32(&mut buf, 0x308, 1);
+
+    // Symbol table: a null entry, then `answer` at the code address.
+    let symbol = 0x380 + 24;
+    put32(&mut buf, symbol, 1);
+    buf[symbol + 4] = 0x12; // global function
+    put16(&mut buf, symbol + 6, 1);
+    put64(&mut buf, symbol + 8, 0x1100);
+    put64(&mut buf, symbol + 16, code.len() as u64);
+
+    buf[0x400..0x408].copy_from_slice(b"\x00answer\x00");
+
+    // One RELATIVE relocation for the data word at virtual address 0x1600.
+    put64(&mut buf, 0x500, 0x1600);
+    put64(&mut buf, 0x508, if aarch64 { 1027 } else { 8 });
+    put64(&mut buf, 0x510, 0x1234);
+    buf
+}
+
+#[test]
+fn the_ffi_loader_maps_and_calls_a_shared_object() {
+    if cfg!(windows) {
+        // Reserving executable memory is Linux-only for now.
+        return;
+    }
+    let aarch64 = matches!(e2e_target(), rusk::Target::AArch64);
+    let path = std::env::temp_dir().join(format!("rusk-cffi-{}.so", std::process::id()));
+    std::fs::write(&path, build_test_shared_object(aarch64)).unwrap();
+    let src = format!(
+        concat!(
+            "import \"cffi\"\n",
+            "let lib be cffi_load with \"{}\"\n",
+            "if (field base of lib) is 0:\n",
+            "    say field error of lib\n",
+            "say field base of lib is more than 0\n",
+            "say (cffi_find with lib and \"answer\") is more than 0\n",
+            "say cffi_call0 with (cffi_find with lib and \"answer\")\n",
+            "say (number at ((field base of lib) + 5632)) - (field base of lib)\n",
+            "say cffi_find with lib and \"missing\"\n",
+            "say cffi_needed with lib\n",
+        ),
+        path.display()
+    );
+    let (stdout, stderr, code) = run_full("ffi_loader", &src);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(stdout, "true\ntrue\n42\n4660\n0\n[]\n");
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
 #[test]
 fn records_hold_and_change_named_fields() {
     let src = concat!(

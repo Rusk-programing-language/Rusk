@@ -243,6 +243,11 @@ impl<'a> Checker<'a> {
                 address,
                 value,
                 line,
+            }
+            | Stmt::SetNumber {
+                address,
+                value,
+                line,
             } => {
                 Self::line_at(*line, self.expr(address, scope, Use::Read))?;
                 Self::line_at(*line, self.expr(value, scope, Use::Read))?;
@@ -490,6 +495,8 @@ impl<'a> Checker<'a> {
             }
             Expr::MapCode(count) => self.expr(count, scope, Use::Read)?,
             Expr::ByteAt(address) => self.expr(address, scope, Use::Read)?,
+            Expr::ByteValue(text) => self.expr(text, scope, Use::Read)?,
+            Expr::NumberAt(address) => self.expr(address, scope, Use::Read)?,
             Expr::CallForeign { address, args } => {
                 self.expr(address, scope, Use::Read)?;
                 for arg in args {

@@ -743,6 +743,19 @@ impl Parser {
                     line,
                 });
             }
+            if self.is_word("number") && matches!(self.peek_at(1), Tok::Ident(s) if s == "at") {
+                self.bump(); // "number"
+                self.bump(); // "at"
+                let address = self.expr(false)?;
+                self.need_word("to", "after the address in 'set number',")?;
+                let value = self.expr(true)?;
+                self.end_of_line()?;
+                return Ok(Stmt::SetNumber {
+                    address,
+                    value,
+                    line,
+                });
+            }
             if self.is_word("item") && self.starts_index() {
                 self.bump(); // "item"
                 let index = self.expr(true)?;
@@ -1478,6 +1491,12 @@ impl Parser {
                     let n = self.primary()?;
                     return Ok(Expr::Argument(Box::new(n)));
                 }
+                if word == "number" && matches!(self.peek_at(1), Tok::Ident(s) if s == "at") {
+                    self.bump(); // "number"
+                    self.bump(); // "at"
+                    let address = self.primary()?;
+                    return Ok(Expr::NumberAt(Box::new(address)));
+                }
                 if word == "number"
                     && matches!(self.peek_at(1), Tok::Ident(s) if s == "of")
                     && matches!(self.peek_at(2), Tok::Ident(s) if s == "arguments")
@@ -1602,6 +1621,16 @@ impl Parser {
                     self.bump(); // "at"
                     let address = self.primary()?;
                     return Ok(Expr::ByteAt(Box::new(address)));
+                }
+                if word == "byte"
+                    && matches!(self.peek_at(1), Tok::Ident(s) if s == "value")
+                    && matches!(self.peek_at(2), Tok::Ident(s) if s == "of")
+                {
+                    self.bump(); // "byte"
+                    self.bump(); // "value"
+                    self.bump(); // "of"
+                    let text = self.primary()?;
+                    return Ok(Expr::ByteValue(Box::new(text)));
                 }
                 if word == "field"
                     && matches!(self.peek_at(1), Tok::Ident(_))

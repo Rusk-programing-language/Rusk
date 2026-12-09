@@ -610,6 +610,11 @@ impl Codegen {
                 value,
                 line,
             } => self.set_byte(address, value).map_err(|m| at(*line, m)),
+            Stmt::SetNumber {
+                address,
+                value,
+                line,
+            } => self.set_number(address, value).map_err(|m| at(*line, m)),
             Stmt::FlushCode {
                 address,
                 count,
@@ -2411,6 +2416,34 @@ impl Codegen {
                 }
                 self.asm.mov_reg_reg(X1, X0);
                 self.asm.ldrb(X0, X1, 0);
+                Ok(Ty::Int)
+            }
+            Expr::ByteValue(text) => {
+                let ty = self.expr(text)?;
+                if ty != Ty::Str {
+                    return Err(format!("'byte value of' needs text, but this is {ty}"));
+                }
+                let empty = self.new_label("byte_value_empty");
+                let done = self.new_label("byte_value_done");
+                self.asm.ldr(X1, X0, 0);
+                self.asm.cmp_reg_reg(X1, XZR);
+                self.asm.bcond_label(CC_EQ, &empty);
+                self.asm.ldrb(X0, X0, 8);
+                self.asm.b_label(&done);
+                self.asm.label(&empty);
+                self.asm.movz_reg(X0, 0);
+                self.asm.label(&done);
+                Ok(Ty::Int)
+            }
+            Expr::NumberAt(address) => {
+                let ty = self.expr(address)?;
+                if ty != Ty::Int {
+                    return Err(format!(
+                        "'number at' needs an address as a number, but this is {ty}"
+                    ));
+                }
+                self.asm.mov_reg_reg(X1, X0);
+                self.asm.ldr(X0, X1, 0);
                 Ok(Ty::Int)
             }
             Expr::CallForeign { address, args } => self.call_foreign(address, args),
@@ -4945,6 +4978,24 @@ impl Codegen {
         self.asm.ldr(X30, SP, 8);
         self.asm.add_imm(SP, SP, 32);
         self.asm.ret();
+    }
+
+    /// `set number at ADDRESS to VALUE`: one 8-byte store.
+    fn set_number(&mut self, address: &Expr, value: &Expr) -> Result<(), String> {
+        let ty = self.expr(address)?;
+        if ty != Ty::Int {
+            return Err(format!(
+                "'set number' needs an address as a number, but this is {ty}"
+            ));
+        }
+        self.asm.push_reg(X0);
+        let ty = self.expr(value)?;
+        if ty != Ty::Int {
+            return Err(format!("'set number' needs a number, but this is {ty}"));
+        }
+        self.asm.pop_reg(X1);
+        self.asm.str(X0, X1, 0);
+        Ok(())
     }
 
     /// `set byte at ADDRESS to VALUE`: one byte store into mapped memory.

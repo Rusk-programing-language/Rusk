@@ -17,6 +17,8 @@
 # like calling a C function pointer: a wrong address or signature crashes the
 # program.
 
+import "loader"
+
 # Reserve `size` bytes of writable, executable memory. Gives back the address,
 # or 0 when the platform cannot provide one.
 to cffi_reserve with size as number:

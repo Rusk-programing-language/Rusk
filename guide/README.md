@@ -1134,12 +1134,19 @@ say rskffi_call with code and (an empty list of numbers)
 ```
 
 The raw primaries are `reserve N bytes of code`, `set byte at ADDRESS to
-VALUE`, `byte at ADDRESS`, `make code ready at ADDRESS for N bytes`, and
+VALUE`, `byte at ADDRESS`, `number at ADDRESS`, `set number at ADDRESS to
+VALUE`, `byte value of TEXT`, `make code ready at ADDRESS for N bytes`, and
 `call foreign ADDRESS with ...`. The `cffi` module wraps them directly and
 `rskffi` adds list-based calls. The bytes are real machine instructions, so
 they differ between AArch64 and x86-64. Calls use the C ABI and are unchecked:
-a wrong address or signature crashes the program. Loading an existing C
-library still needs a dynamic loader, which Rusk does not have yet.
+a wrong address or signature crashes the program.
+
+`cffi` also includes a small ELF loader for self-contained shared objects:
+`cffi_load with PATH` maps the file and applies relative relocations,
+`cffi_find with LIBRARY and NAME` finds an exported symbol, and
+`cffi_needed` lists the libraries it asks for. It is not a dynamic linker, so
+an object that needs libc or another library will map but its external symbols
+are not resolved.
 
 ### Standard error and exit status
 

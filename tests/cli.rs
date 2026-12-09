@@ -818,6 +818,7 @@ fn every_new_module_file_checks() {
         "rusklib/rsktrace/rsktrace.rk",
         "rusklib/rsktrace.rk",
         "rusklib/cffi/cffi.rk",
+        "rusklib/cffi/loader.rk",
         "rusklib/cffi.rk",
         "rusklib/rskffi/rskffi.rk",
         "rusklib/rskffi.rk",

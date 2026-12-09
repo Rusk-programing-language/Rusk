@@ -214,6 +214,9 @@ turn off raw terminal          # restore the saved settings
 let code be reserve 16 bytes of code  # executable memory, or 0
 set byte at code to 195        # write one byte (x86-64: ret)
 say byte at code               # read one byte: 195
+set number at code to 42       # write eight bytes
+say number at code             # read eight bytes: 42
+say byte value of "A"          # first byte of text: 65
 make code ready at code for 1 bytes  # publish the instruction cache
 say call foreign code          # call native code, result as a number
 
@@ -316,6 +319,12 @@ Rules:
 - `set byte at ADDRESS to VALUE` stores the low eight bits of `VALUE` at
   `ADDRESS`. `byte at ADDRESS` reads one byte as a number from 0 to 255. Both
   are unchecked: an address that is not mapped crashes the program.
+- `number at ADDRESS` reads eight bytes as a little-endian number, and
+  `set number at ADDRESS to VALUE` writes eight bytes. They are unchecked in
+  the same way as the byte forms.
+- `byte value of TEXT` gives the numeric value of the first byte of text, or
+  `0` for empty text. Together with `letter N of TEXT` it turns a binary file,
+  read with `read file`, into numbers a program can inspect.
 - `make code ready at ADDRESS for N bytes` cleans and invalidates the
   instruction cache on AArch64 and executes the barriers afterwards. On x86-64
   it does nothing because that cache is coherent. Call it after writing code

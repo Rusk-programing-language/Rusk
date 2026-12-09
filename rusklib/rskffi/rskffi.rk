@@ -15,6 +15,30 @@
 
 import "../cffi/cffi"
 
+# Load a shared object. See `cffi_load` for the limits: it maps the file and
+# applies relative relocations, but it is not a dynamic linker.
+to rskffi_load with path as view of text:
+    give back cffi_load with path
+
+# True when the library mapped.
+to rskffi_loaded with library as a view of a record CffiLibrary:
+    give back cffi_library_ok with library
+
+# Why loading failed, or "" on success.
+to rskffi_error with library as a view of a record CffiLibrary:
+    give back copy of field error of library
+
+# Address of an exported symbol, or 0.
+to rskffi_symbol with library as a view of a record CffiLibrary and name as view of text:
+    give back cffi_find with library and name
+
+# Find a symbol and call it with a list of number arguments.
+to rskffi_symbol_call with library as a view of a record CffiLibrary and name as view of text and args as view of a list of numbers:
+    let address be cffi_find with library and name
+    if address is 0:
+        give back -1
+    give back rskffi_call with address and args
+
 # Reserve executable memory, or 0 when unavailable.
 to rskffi_reserve with size as number:
     give back cffi_reserve with size

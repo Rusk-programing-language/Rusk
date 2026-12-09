@@ -149,6 +149,8 @@ fn fold_expr(expr: Expr, stats: &mut Stats) -> Expr {
         },
         Expr::MapCode(count) => Expr::MapCode(Box::new(fold_expr(*count, stats))),
         Expr::ByteAt(address) => Expr::ByteAt(Box::new(fold_expr(*address, stats))),
+        Expr::ByteValue(text) => Expr::ByteValue(Box::new(fold_expr(*text, stats))),
+        Expr::NumberAt(address) => Expr::NumberAt(Box::new(fold_expr(*address, stats))),
         Expr::CallForeign { address, args } => Expr::CallForeign {
             address: Box::new(fold_expr(*address, stats)),
             args: args.into_iter().map(|a| fold_expr(a, stats)).collect(),
@@ -381,6 +383,15 @@ fn optimize_stmt(stmt: Stmt, stats: &mut Stats) -> Stmt {
             value,
             line,
         } => Stmt::SetByte {
+            address: fold_expr(address, stats),
+            value: fold_expr(value, stats),
+            line,
+        },
+        Stmt::SetNumber {
+            address,
+            value,
+            line,
+        } => Stmt::SetNumber {
             address: fold_expr(address, stats),
             value: fold_expr(value, stats),
             line,
