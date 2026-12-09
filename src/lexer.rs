@@ -12,6 +12,8 @@
 pub enum Tok {
     Ident(String),
     Int(i64),
+    /// A number written with a decimal point, such as `3.14`.
+    Float(f64),
     Str(String),
     Newline,
     Indent,
@@ -44,6 +46,7 @@ impl Tok {
         match self {
             Tok::Ident(s) => format!("'{s}'"),
             Tok::Int(n) => format!("the number {n}"),
+            Tok::Float(n) => format!("the number {n}"),
             Tok::Str(_) => "a piece of text".to_string(),
             Tok::Newline => "the end of the line".to_string(),
             Tok::Indent => "an indent".to_string(),
@@ -224,14 +227,33 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
                 while i < n && chars[i].is_ascii_digit() {
                     i += 1;
                 }
+                // A dot followed by a digit makes this a decimal number. A
+                // bare dot stays a separate token, so `1.item` is unchanged.
+                let is_decimal = i + 1 < n && chars[i] == '.' && chars[i + 1].is_ascii_digit();
+                if is_decimal {
+                    i += 1;
+                    while i < n && chars[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                }
                 let digits: String = chars[start..i].iter().collect();
-                let value = digits.parse::<i64>().map_err(|_| {
-                    format!("line {line}: the number {digits} is too big for Rusk (max 9223372036854775807)")
-                })?;
-                toks.push(Token {
-                    tok: Tok::Int(value),
-                    line,
-                });
+                if is_decimal {
+                    let value = digits.parse::<f64>().map_err(|_| {
+                        format!("line {line}: the number {digits} is not a decimal Rusk can read")
+                    })?;
+                    toks.push(Token {
+                        tok: Tok::Float(value),
+                        line,
+                    });
+                } else {
+                    let value = digits.parse::<i64>().map_err(|_| {
+                        format!("line {line}: the number {digits} is too big for Rusk (max 9223372036854775807)")
+                    })?;
+                    toks.push(Token {
+                        tok: Tok::Int(value),
+                        line,
+                    });
+                }
             }
             c if c.is_alphabetic() || c == '_' => {
                 let start = i;

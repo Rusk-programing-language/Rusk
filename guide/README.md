@@ -462,13 +462,15 @@ say "hi"   # so is this
 | Kind | Examples | Notes |
 |---|---|---|
 | Number | `42`, `-7` | Signed 64-bit integer |
+| Decimal | `3.14`, `-0.5` | 64-bit floating point |
 | Text | `"hello"` | Immutable, UTF-8 bytes |
 | Truth | `true`, `false` | Result of comparisons and `not` |
 | List | `[1, 2, 3]`, `["a", "b"]` | One item kind, positions from 1 |
 | Record | `Point with 3 and 4` | Named fields grouped under a kind |
 
-There is no floating point. Integer overflow wraps like two's-complement
-machine arithmetic.
+Whole numbers and decimal numbers are different kinds; you convert between
+them on purpose. Integer overflow wraps like two's-complement machine
+arithmetic.
 
 Text escapes: `\n`, `\t`, `\r`, `\0`, `\\`, `\"`.
 
@@ -524,6 +526,37 @@ is at most                  <=
 ```
 
 Symbolic operators (`=`, `!=`, `<`, `<=`, `>`, `>=`) also work.
+
+### Decimal numbers
+
+A number with a point in it is a **decimal**: `1.5`, `-0.25`, `3.0`. They are
+for measurements and anything that is not a whole count.
+
+```rusk
+say 1.5 + 2.25            # 3.75
+say 10.0 / 4.0            # 2.5
+say 1.5 is less than 2.0  # true
+# say 1.5 is less than 2  # error: a decimal and a whole number
+```
+
+Whole numbers and decimals are different kinds. Rusk will not quietly mix
+them, because that is where surprises hide. Convert on purpose:
+
+```rusk
+say decimal of 3       # 3.0
+say whole of 3.9       # 3   (cuts toward zero)
+say rounded of 3.5     # 4   (nearest whole number)
+```
+
+A function can ask for one:
+
+```rusk
+to average with a as a decimal number and b as a decimal number:
+    give back (a + b) / 2.0
+```
+
+`say` shows up to six decimal places and drops trailing zeros, so `0.5` prints
+as `0.5` and `2.0` prints as `2.0`. Lists of decimals are not supported yet.
 
 ### Conditions
 

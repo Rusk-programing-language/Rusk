@@ -421,7 +421,7 @@ impl<'a> Checker<'a> {
     }
     fn expr(&mut self, e: &Expr, scope: &mut Scope, use_: Use) -> Result<(), String> {
         match e {
-            Expr::Int(_) | Expr::Str(_) | Expr::Bool(_) | Expr::EmptyArray(_) => {}
+            Expr::Int(_) | Expr::Float(_) | Expr::Str(_) | Expr::Bool(_) | Expr::EmptyArray(_) => {}
             Expr::Var(name) => {
                 let Some(slot) = scope.get_mut(name) else {
                     // A bare name can also be a zero-argument call.
@@ -497,6 +497,9 @@ impl<'a> Checker<'a> {
             Expr::ByteAt(address) => self.expr(address, scope, Use::Read)?,
             Expr::ByteValue(text) => self.expr(text, scope, Use::Read)?,
             Expr::NumberAt(address) => self.expr(address, scope, Use::Read)?,
+            Expr::ToDecimal(inner) | Expr::ToWhole(inner) | Expr::ToRounded(inner) => {
+                self.expr(inner, scope, Use::Read)?
+            }
             Expr::CallForeign { address, args } => {
                 self.expr(address, scope, Use::Read)?;
                 for arg in args {

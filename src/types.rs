@@ -834,6 +834,7 @@ fn record_field_type(
 fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
     match e {
         Expr::Int(_) => Ok(Some(Ty::Int)),
+        Expr::Float(_) => Ok(Some(Ty::Float)),
         Expr::Str(_) => Ok(Some(Ty::Str)),
         Expr::Bool(_) => Ok(Some(Ty::Bool)),
         Expr::Var(name) => {
@@ -1034,7 +1035,11 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
                         return Err("nothing can go in a list".to_string());
                     }
                     Some(t) => {
-                        let this = Elem::from_ty(&t).expect("checked non-nothing value");
+                        let Some(this) = Elem::from_ty(&t) else {
+                            return Err(format!(
+                                "a list holds numbers, text, or truth values, and {t} isn't supported yet"
+                            ));
+                        };
                         if let Some(old) = &elem {
                             if *old != this {
                                 return Err(format!(
@@ -1064,6 +1069,22 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
             }
         }
         Expr::Field { record, name } => record_field_type(record, name, scope, sigs),
+        Expr::ToDecimal(inner) => {
+            let t = type_of(inner, scope, sigs)?;
+            match t {
+                Some(Ty::Int) | Some(Ty::Float) => Ok(Some(Ty::Float)),
+                Some(t) => Err(format!("'decimal of' needs a number, but this is {t}")),
+                None => Ok(None),
+            }
+        }
+        Expr::ToWhole(inner) | Expr::ToRounded(inner) => {
+            let t = type_of(inner, scope, sigs)?;
+            match t {
+                Some(Ty::Int) | Some(Ty::Float) => Ok(Some(Ty::Int)),
+                Some(t) => Err(format!("'whole of' needs a number, but this is {t}")),
+                None => Ok(None),
+            }
+        }
         Expr::Argument(index) => {
             let t = type_of(index, scope, sigs)?;
             if let Some(t) = t {
@@ -1344,6 +1365,7 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
             match (op, t) {
                 (_, None) => Ok(None),
                 (UnOp::Neg, Some(Ty::Int)) => Ok(Some(Ty::Int)),
+                (UnOp::Neg, Some(Ty::Float)) => Ok(Some(Ty::Float)),
                 (UnOp::Neg, Some(t)) => Err(format!("'-' flips a number, but this is {t}")),
                 (UnOp::Not, Some(Ty::Bool)) => Ok(Some(Ty::Bool)),
                 (UnOp::Not, Some(t)) => Err(format!(
@@ -1367,12 +1389,22 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
                     "function values don't compare — call one with 'call ... with ...'".to_string(),
                 );
             }
+            if matches!(lt, Ty::Record(_)) || matches!(rt, Ty::Record(_)) {
+                return Err("records don't compare yet".to_string());
+            }
             match op {
                 BinOp::Add => {
                     if lt == Ty::Int && rt == Ty::Int {
                         Ok(Some(Ty::Int))
+                    } else if lt == Ty::Float && rt == Ty::Float {
+                        Ok(Some(Ty::Float))
                     } else if lt == Ty::Str && rt == Ty::Str {
                         Ok(Some(Ty::Str))
+                    } else if matches!((&lt, &rt), (Ty::Int, Ty::Float) | (Ty::Float, Ty::Int)) {
+                        Err(
+                            "'+' can't mix whole and decimal numbers yet — write 'decimal of ...' first"
+                                .to_string(),
+                        )
                     } else {
                         Err(format!(
                             "'+' adds numbers or joins text, but this has {lt} and {rt}"
@@ -1380,13 +1412,22 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
                     }
                 }
                 BinOp::Sub | BinOp::Mul | BinOp::Div => {
-                    if lt != Ty::Int || rt != Ty::Int {
+                    if lt == Ty::Int && rt == Ty::Int {
+                        return Ok(Some(Ty::Int));
+                    }
+                    if lt == Ty::Float && rt == Ty::Float {
+                        return Ok(Some(Ty::Float));
+                    }
+                    if matches!((&lt, &rt), (Ty::Int, Ty::Float) | (Ty::Float, Ty::Int)) {
                         return Err(format!(
-                            "'{}' works on numbers, but this has {lt} and {rt}",
+                            "'{}' can't mix whole and decimal numbers yet — write 'decimal of ...' first",
                             op_word(*op)
                         ));
                     }
-                    Ok(Some(Ty::Int))
+                    Err(format!(
+                        "'{}' works on numbers, but this has {lt} and {rt}",
+                        op_word(*op)
+                    ))
                 }
                 BinOp::And | BinOp::Or => {
                     if lt != Ty::Bool || rt != Ty::Bool {

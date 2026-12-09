@@ -256,6 +256,7 @@ pub fn compile_for_with_optimization(
     cg.emit_nested_helpers();
 
     cg.emit_print_int();
+    cg.emit_print_float();
     cg.emit_text_concat();
     cg.emit_text_compare();
     cg.emit_text_letter();
@@ -1976,6 +1977,10 @@ impl Codegen {
                 self.asm.mov_imm64(X0, *n as u64);
                 Ok(Ty::Int)
             }
+            Expr::Float(n) => {
+                self.asm.mov_imm64(X0, n.to_bits());
+                Ok(Ty::Float)
+            }
             Expr::Str(s) => {
                 let id = self.intern(s);
                 self.asm.mov_abs(X0, id);
@@ -2222,7 +2227,7 @@ impl Codegen {
                         self.asm.bl_label(&label);
                         Ok(Ty::Array(elem))
                     }
-                    Ty::Int | Ty::Bool => Ok(ty),
+                    Ty::Int | Ty::Float | Ty::Bool => Ok(ty),
                     Ty::Func(_) => Ok(ty),
                     Ty::Record(name) => {
                         let label = format!("copy_{name}");
@@ -2236,6 +2241,39 @@ impl Codegen {
                 }
             }
             Expr::Field { record, name } => self.field(record, name),
+            Expr::ToDecimal(inner) => {
+                let ty = self.expr(inner)?;
+                match ty {
+                    Ty::Int => {
+                        self.asm.float_from_int(X0);
+                        Ok(Ty::Float)
+                    }
+                    Ty::Float => Ok(Ty::Float),
+                    other => Err(format!("'decimal of' needs a number, but this is {other}")),
+                }
+            }
+            Expr::ToWhole(inner) => {
+                let ty = self.expr(inner)?;
+                match ty {
+                    Ty::Float => {
+                        self.asm.float_to_int(X0);
+                        Ok(Ty::Int)
+                    }
+                    Ty::Int => Ok(Ty::Int),
+                    other => Err(format!("'whole of' needs a number, but this is {other}")),
+                }
+            }
+            Expr::ToRounded(inner) => {
+                let ty = self.expr(inner)?;
+                match ty {
+                    Ty::Float => {
+                        self.asm.float_round(X0);
+                        Ok(Ty::Int)
+                    }
+                    Ty::Int => Ok(Ty::Int),
+                    other => Err(format!("'rounded of' needs a number, but this is {other}")),
+                }
+            }
             Expr::Argument(index) => {
                 let ty = self.expr(index)?;
                 if ty != Ty::Int {
@@ -2482,11 +2520,15 @@ impl Codegen {
                 let ty = self.expr(inner)?;
                 match op {
                     UnOp::Neg => {
-                        if ty != Ty::Int {
-                            return Err(format!("'-' flips a number, but this is {ty}"));
+                        if ty == Ty::Int {
+                            self.asm.neg_reg(X0, X0);
+                            return Ok(Ty::Int);
                         }
-                        self.asm.neg_reg(X0, X0);
-                        Ok(Ty::Int)
+                        if ty == Ty::Float {
+                            self.asm.float_negate(X0);
+                            return Ok(Ty::Float);
+                        }
+                        Err(format!("'-' flips a number, but this is {ty}"))
                     }
                     UnOp::Not => {
                         if ty != Ty::Bool {
@@ -2541,6 +2583,9 @@ impl Codegen {
                 if lt == Ty::Int && rt == Ty::Int {
                     self.asm.add_reg_reg(X0, X1, X0);
                     Ok(Ty::Int)
+                } else if lt == Ty::Float && rt == Ty::Float {
+                    self.asm.float_binary(Add, X1, X0);
+                    Ok(Ty::Float)
                 } else if lt == Ty::Str && rt == Ty::Str {
                     // X1 = left, X0 = right. `text_concat` wants left in X0.
                     self.asm.mov_reg_reg(X2, X0);
@@ -2555,6 +2600,10 @@ impl Codegen {
                 }
             }
             Sub | Mul | Div => {
+                if lt == Ty::Float && rt == Ty::Float {
+                    self.asm.float_binary(op, X1, X0);
+                    return Ok(Ty::Float);
+                }
                 if lt != Ty::Int || rt != Ty::Int {
                     return Err(format!(
                         "'{}' works on numbers, but this has {lt} and {rt}",
@@ -2592,6 +2641,10 @@ impl Codegen {
                     GtEq => CC_GE,
                     _ => unreachable!(),
                 };
+                if lt == Ty::Float {
+                    self.asm.float_compare(op, X1, X0);
+                    return Ok(Ty::Bool);
+                }
                 if lt == Ty::Str {
                     // X1 = left, X0 = right. `text_compare` wants left in X0
                     // and gives back -1, 0, or 1.
@@ -2622,6 +2675,11 @@ impl Codegen {
             Ty::Int => {
                 self.asm.mov_imm64(X9, fd);
                 self.asm.bl_label("print_int");
+                self.emit_newline(fd);
+            }
+            Ty::Float => {
+                self.asm.mov_imm64(X9, fd);
+                self.asm.bl_label("print_float");
                 self.emit_newline(fd);
             }
             Ty::Str => self.emit_print_text(fd),
@@ -3000,6 +3058,97 @@ impl Codegen {
         a.ldr(X19, SP, 0);
         a.add_imm(SP, SP, 32);
         a.ret();
+    }
+
+    /// `print_float`: X0 = IEEE 754 bits, X9 = file descriptor. Prints with
+    /// up to six decimal places and trims trailing zeros, so 1.5 shows as
+    /// `1.5` and 2.0 as `2.0`.
+    fn emit_print_float(&mut self) {
+        let positive = self.new_label("pf_positive");
+        let digits = self.new_label("pf_digits");
+        let trim = self.new_label("pf_trim");
+        let trim_loop = self.new_label("pf_trim_loop");
+        let write = self.new_label("pf_write");
+
+        self.asm.label("print_float");
+        self.asm.sub_imm(SP, SP, 48);
+        self.asm.str(X19, SP, 0);
+        self.asm.str(X20, SP, 8);
+        self.asm.str(X30, SP, 16);
+        self.asm.mov_reg_reg(X19, X0);
+
+        // A set sign bit means a minus sign, and the value is flipped to
+        // positive before printing.
+        self.asm.mov_imm64(X1, 0x8000_0000_0000_0000);
+        self.asm.and_reg_reg(X2, X19, X1);
+        self.asm.cmp_reg_reg(X2, XZR);
+        self.asm.bcond_label(CC_EQ, &positive);
+        self.emit_write_literal_x9("-");
+        self.asm.mov_imm64(X1, 0x7FFF_FFFF_FFFF_FFFF);
+        self.asm.and_reg_reg(X19, X19, X1);
+        self.asm.label(&positive);
+
+        // micro = round(value * 1,000,000), an integer with six decimals.
+        self.asm.mov_reg_reg(X0, X19);
+        self.asm.mov_imm64(X1, 1_000_000);
+        self.asm.float_mul_int(X0, X1);
+        self.asm.float_round(X0);
+        self.asm.mov_reg_reg(X20, X0);
+
+        self.asm.mov_imm64(X1, 1_000_000);
+        self.asm.udiv_reg_reg(X2, X20, X1); // whole part
+        self.asm.msub_reg_reg(X3, X2, X1, X20); // fraction
+                                                // `print_int` uses X3 for its own work, so park the fraction in X20,
+                                                // which it leaves alone.
+        self.asm.mov_reg_reg(X20, X3);
+        self.asm.mov_reg_reg(X0, X2);
+        self.asm.bl_label("print_int");
+        self.emit_write_literal_x9(".");
+        self.asm.mov_reg_reg(X3, X20);
+
+        // Six fraction digits into the itoa buffer, most significant first.
+        self.asm.mov_data_addr(X4, ITOA_OFFSET);
+        self.asm.mov_imm64(X5, 100_000);
+        self.asm.movz_reg(X6, 0); // index
+        self.asm.mov_imm64(X7, 10);
+        self.asm.label(&digits);
+        self.asm.cmp_reg_reg(X5, XZR);
+        self.asm.bcond_label(CC_EQ, &trim);
+        self.asm.udiv_reg_reg(X10, X3, X5);
+        self.asm.msub_reg_reg(X3, X10, X5, X3);
+        self.asm.add_imm(X10, X10, 48);
+        self.asm.add_reg_reg(X11, X4, X6);
+        self.asm.strb(X10, X11, 0);
+        self.asm.udiv_reg_reg(X5, X5, X7);
+        self.asm.add_imm(X6, X6, 1);
+        self.asm.b_label(&digits);
+
+        // Drop trailing zeros, but always keep one digit after the point.
+        self.asm.label(&trim);
+        self.asm.movz_reg(X6, 5);
+        self.asm.label(&trim_loop);
+        self.asm.cmp_reg_reg(X6, XZR);
+        self.asm.bcond_label(CC_LE, &write);
+        self.asm.add_reg_reg(X11, X4, X6);
+        self.asm.ldrb(X10, X11, 0);
+        self.asm.mov_imm64(X12, 48);
+        self.asm.cmp_reg_reg(X10, X12);
+        self.asm.bcond_label(CC_NE, &write);
+        self.asm.sub_imm(X6, X6, 1);
+        self.asm.b_label(&trim_loop);
+
+        self.asm.label(&write);
+        self.asm.add_imm(X2, X6, 1);
+        self.asm.mov_reg_reg(X1, X4);
+        self.asm.mov_reg_reg(X0, X9);
+        self.asm.mov_imm64(X8, crate::backend::SYS_WRITE);
+        self.asm.svc();
+
+        self.asm.ldr(X19, SP, 0);
+        self.asm.ldr(X20, SP, 8);
+        self.asm.ldr(X30, SP, 16);
+        self.asm.add_imm(SP, SP, 48);
+        self.asm.ret();
     }
 
     /// `text_concat`: X0 = left, X1 = right, result in X0.

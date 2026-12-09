@@ -146,8 +146,8 @@ impl Elem {
             Ty::Bool => Some(Elem::BOOL),
             Ty::Array(elem) => Some(elem.nested()),
             Ty::Func(ft) => Some(Elem::function(ft.clone())),
-            // Lists of records are not supported yet.
-            Ty::Record(_) => None,
+            // Lists of decimal numbers and records are not supported yet.
+            Ty::Float | Ty::Record(_) => None,
             Ty::Nothing => None,
         }
     }
@@ -214,6 +214,8 @@ impl fmt::Display for FuncTy {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Ty {
     Int,
+    /// A 64-bit floating point number, held as its IEEE 754 bits.
+    Float,
     Str,
     Bool,
     /// A homogeneous list: a pointer to `[len][capacity][item...]` at runtime.
@@ -240,6 +242,7 @@ impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Ty::Int => write!(f, "a number"),
+            Ty::Float => write!(f, "a decimal number"),
             Ty::Str => write!(f, "text"),
             Ty::Bool => write!(f, "a truth value"),
             Ty::Array(elem) => write!(f, "a list of {}", elem.plural()),
@@ -262,6 +265,8 @@ pub struct Param {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Int(i64),
+    /// A decimal number, held as its IEEE 754 bits.
+    Float(f64),
     Str(String),
     Bool(bool),
     Var(String),
@@ -304,6 +309,12 @@ pub enum Expr {
         record: Box<Expr>,
         name: String,
     },
+    /// `decimal of N` — the decimal form of a number.
+    ToDecimal(Box<Expr>),
+    /// `whole of F` — a decimal cut toward zero.
+    ToWhole(Box<Expr>),
+    /// `rounded of F` — a decimal rounded to the nearest whole number.
+    ToRounded(Box<Expr>),
     /// `argument N` — command-line argument N, counting from 1.
     Argument(Box<Expr>),
     /// `number of arguments` — how many command-line arguments were given.
@@ -651,7 +662,12 @@ fn collect_free_expr(
     seen: &mut HashSet<String>,
 ) {
     match expr {
-        Expr::Int(_) | Expr::Str(_) | Expr::Bool(_) | Expr::FuncRef(_) | Expr::ArgCount => {}
+        Expr::Int(_)
+        | Expr::Float(_)
+        | Expr::Str(_)
+        | Expr::Bool(_)
+        | Expr::FuncRef(_)
+        | Expr::ArgCount => {}
         Expr::Var(name) => note_free(name, bound, free, seen),
         Expr::Call(_, args) | Expr::CallValue { args, .. } | Expr::Array(args) => {
             if let Expr::CallValue { func, .. } = expr {
@@ -681,6 +697,9 @@ fn collect_free_expr(
         | Expr::ByteValue(inner)
         | Expr::NumberAt(inner)
         | Expr::Field { record: inner, .. }
+        | Expr::ToDecimal(inner)
+        | Expr::ToWhole(inner)
+        | Expr::ToRounded(inner)
         | Expr::Unary(_, inner) => collect_free_expr(inner, bound, free, seen),
         Expr::Letter(a, b)
         | Expr::Item(a, b)

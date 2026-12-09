@@ -646,6 +646,7 @@ impl Rewriter<'_> {
     fn expr(&mut self, expr: Expr, locals: &HashSet<String>) -> Expr {
         match expr {
             Expr::Int(_)
+            | Expr::Float(_)
             | Expr::Str(_)
             | Expr::Bool(_)
             | Expr::ReadLine
@@ -763,6 +764,9 @@ impl Rewriter<'_> {
             Expr::ByteAt(address) => Expr::ByteAt(Box::new(self.expr(*address, locals))),
             Expr::ByteValue(text) => Expr::ByteValue(Box::new(self.expr(*text, locals))),
             Expr::NumberAt(address) => Expr::NumberAt(Box::new(self.expr(*address, locals))),
+            Expr::ToDecimal(inner) => Expr::ToDecimal(Box::new(self.expr(*inner, locals))),
+            Expr::ToWhole(inner) => Expr::ToWhole(Box::new(self.expr(*inner, locals))),
+            Expr::ToRounded(inner) => Expr::ToRounded(Box::new(self.expr(*inner, locals))),
             Expr::CallForeign { address, args } => Expr::CallForeign {
                 address: Box::new(self.expr(*address, locals)),
                 args: args.into_iter().map(|arg| self.expr(arg, locals)).collect(),

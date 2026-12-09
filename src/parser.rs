@@ -130,7 +130,7 @@ impl Parser {
     /// something that could be an index.
     fn starts_index(&self) -> bool {
         match self.peek_at(1) {
-            Tok::Int(_) | Tok::Str(_) | Tok::LParen | Tok::Minus => true,
+            Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::LParen | Tok::Minus => true,
             Tok::Ident(w) => !matches!(
                 w.as_str(),
                 "is" | "and" | "to" | "from" | "of" | "otherwise"
@@ -893,6 +893,13 @@ impl Parser {
                     }
                     return Ok(Ty::Bool);
                 }
+                if word == "decimal" {
+                    self.bump();
+                    if !self.eat_word("number") {
+                        self.eat_word("numbers");
+                    }
+                    return Ok(Ty::Float);
+                }
                 let ty = match word.as_str() {
                     "number" | "numbers" => Ty::Int,
                     "text" => Ty::Str,
@@ -1300,6 +1307,10 @@ impl Parser {
                 self.bump();
                 Ok(Expr::Int(n))
             }
+            Tok::Float(n) => {
+                self.bump();
+                Ok(Expr::Float(n))
+            }
             Tok::Str(s) => {
                 self.bump();
                 Ok(Expr::Str(s))
@@ -1644,6 +1655,24 @@ impl Parser {
                         record: Box::new(record),
                         name,
                     });
+                }
+                if word == "decimal" && matches!(self.peek_at(1), Tok::Ident(s) if s == "of") {
+                    self.bump(); // "decimal"
+                    self.bump(); // "of"
+                    let inner = self.primary()?;
+                    return Ok(Expr::ToDecimal(Box::new(inner)));
+                }
+                if word == "whole" && matches!(self.peek_at(1), Tok::Ident(s) if s == "of") {
+                    self.bump(); // "whole"
+                    self.bump(); // "of"
+                    let inner = self.primary()?;
+                    return Ok(Expr::ToWhole(Box::new(inner)));
+                }
+                if word == "rounded" && matches!(self.peek_at(1), Tok::Ident(s) if s == "of") {
+                    self.bump(); // "rounded"
+                    self.bump(); // "of"
+                    let inner = self.primary()?;
+                    return Ok(Expr::ToRounded(Box::new(inner)));
                 }
                 if word == "reserve" {
                     self.bump(); // "reserve"

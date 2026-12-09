@@ -7,6 +7,7 @@
 //!
 //! Target: AArch64 Linux, little endian, `svc #0` syscalls.
 
+use crate::ast::BinOp;
 use std::collections::HashMap;
 
 // General purpose registers. 31 is `xzr` in most contexts and `sp` in
@@ -330,6 +331,83 @@ impl Asm {
     /// `blr reg` — call the address in a register.
     pub fn call_reg(&mut self, reg: u8) {
         self.emit(0xD63F_0000 | ((reg as u32) << 5));
+    }
+
+    // ---- decimal numbers ------------------------------------------------
+
+    /// `fmov d0, xN` / `fmov x0, dN` move bits between the general registers
+    /// and the floating point ones.
+    fn fmov_to_d(&mut self, d: u32, xn: u8) {
+        self.emit(0x9E67_0000 | ((xn as u32) << 5) | d);
+    }
+
+    fn fmov_from_d(&mut self, xd: u8, d: u32) {
+        self.emit(0x9E66_0000 | (d << 5) | xd as u32);
+    }
+
+    /// X0 = left OP right for decimal values.
+    pub fn float_binary(&mut self, op: BinOp, left: u8, right: u8) {
+        self.fmov_to_d(0, left);
+        self.fmov_to_d(1, right);
+        let base = match op {
+            BinOp::Add => 0x1E60_2800,
+            BinOp::Sub => 0x1E60_3800,
+            BinOp::Mul => 0x1E60_0800,
+            BinOp::Div => 0x1E60_1800,
+            _ => 0x1E60_2800,
+        };
+        self.emit(base | (1 << 16)); // d0 = d0 OP d1
+        self.fmov_from_d(0, 0);
+    }
+
+    /// X0 = 1 when `left OP right`, else 0.
+    pub fn float_compare(&mut self, op: BinOp, left: u8, right: u8) {
+        self.fmov_to_d(0, left);
+        self.fmov_to_d(1, right);
+        self.emit(0x1E60_2000 | (1 << 16)); // fcmp d0, d1
+        let cond = match op {
+            BinOp::Eq => CC_EQ,
+            BinOp::NotEq => CC_NE,
+            BinOp::Lt => CC_LT,
+            BinOp::LtEq => CC_LE,
+            BinOp::Gt => CC_GT,
+            BinOp::GtEq => CC_GE,
+            _ => CC_EQ,
+        };
+        self.cset(0, cond);
+    }
+
+    /// X0 = -reg.
+    pub fn float_negate(&mut self, reg: u8) {
+        self.fmov_to_d(0, reg);
+        self.emit(0x1E61_4000); // fneg d0, d0
+        self.fmov_from_d(0, 0);
+    }
+
+    /// X0 = (decimal) reg.
+    pub fn float_from_int(&mut self, reg: u8) {
+        self.emit(0x9E62_0000 | ((reg as u32) << 5)); // scvtf d0, xN
+        self.fmov_from_d(0, 0);
+    }
+
+    /// X0 = trunc(reg).
+    pub fn float_to_int(&mut self, reg: u8) {
+        self.fmov_to_d(0, reg);
+        self.emit(0x9E78_0000); // fcvtzs x0, d0
+    }
+
+    /// X0 = round(reg).
+    pub fn float_round(&mut self, reg: u8) {
+        self.fmov_to_d(0, reg);
+        self.emit(0x9E64_0000); // fcvtas x0, d0
+    }
+
+    /// X0 = float_reg * (decimal) int_reg.
+    pub fn float_mul_int(&mut self, float_reg: u8, int_reg: u8) {
+        self.fmov_to_d(0, float_reg);
+        self.emit(0x9E62_0000 | ((int_reg as u32) << 5) | 1); // scvtf d1, xN
+        self.emit(0x1E60_0800 | (1 << 16)); // fmul d0, d0, d1
+        self.fmov_from_d(0, 0);
     }
 
     /// Call native code. The AArch64 C ABI takes arguments in X0..X7, which

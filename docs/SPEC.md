@@ -37,13 +37,19 @@ Blank lines are ignored.
 | Kind | Written as | Notes |
 |---|---|---|
 | Number | `42`, `-7` | Signed 64-bit integer (two's complement) |
+| Decimal | `3.14`, `-0.5` | 64-bit IEEE 754 floating point |
 | Text | `"hello"` | Immutable; escapes `\n`, `\t`, `\r`, `\0`, `\\`, `\"` |
 | Truth | `true`, `false` | The result of comparisons and `not` |
 | List | `[1, 2, 3]`, `["a", "b"]`, `[[1], [2]]` | Growable, one kind of item, positions count from 1; lists may nest |
 | Function | `the function double`, `a function with n as a number: ...` | A named function or closure; called with `call ... with ...` |
 | Record | `Point with 3 and 4` | Named fields grouped under a `kind`; see §10.1 |
 
-Numbers are integers only. There is no floating point in v1.1.
+Whole and decimal numbers are separate kinds. `+`, `-`, `*`, and `/` work
+when both sides have the same kind, and comparisons need equal kinds too.
+`decimal of N` converts a whole number, `whole of F` cuts a decimal toward
+zero, and `rounded of F` rounds it to the nearest whole number. `say` prints a
+decimal with up to six places and trims trailing zeros. Decimal numbers cannot
+go in lists yet.
 
 Text and lists live on a heap and are **owned**: a name holds one of them at a
 time. Ownership is what makes the language memory-safe without a garbage

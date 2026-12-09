@@ -5,6 +5,7 @@
 //! generator is written once and the chosen target only changes the encoder and
 //! the ELF machine word.
 
+use crate::ast::BinOp;
 pub use crate::x86_64::WinArg;
 
 pub use crate::aarch64::{
@@ -434,6 +435,63 @@ impl Asm {
         match &mut self.inner {
             Inner::AArch64(a) => a.isb(),
             Inner::X86_64(a) => a.isb(),
+        }
+    }
+
+    /// Binary decimal arithmetic: X0 = left OP right, on IEEE 754 values
+    /// held as their 64-bit patterns.
+    pub fn float_binary(&mut self, op: BinOp, left: u8, right: u8) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.float_binary(op, left, right),
+            Inner::X86_64(a) => a.float_binary(op, left, right),
+        }
+    }
+
+    /// Compare two decimal values: X0 = 1 when `left OP right`, else 0.
+    pub fn float_compare(&mut self, op: BinOp, left: u8, right: u8) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.float_compare(op, left, right),
+            Inner::X86_64(a) => a.float_compare(op, left, right),
+        }
+    }
+
+    /// X0 = -reg for a decimal value.
+    pub fn float_negate(&mut self, reg: u8) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.float_negate(reg),
+            Inner::X86_64(a) => a.float_negate(reg),
+        }
+    }
+
+    /// X0 = the decimal form of the whole number in `reg`.
+    pub fn float_from_int(&mut self, reg: u8) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.float_from_int(reg),
+            Inner::X86_64(a) => a.float_from_int(reg),
+        }
+    }
+
+    /// X0 = `reg` cut toward zero, as a whole number.
+    pub fn float_to_int(&mut self, reg: u8) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.float_to_int(reg),
+            Inner::X86_64(a) => a.float_to_int(reg),
+        }
+    }
+
+    /// X0 = `reg` rounded to the nearest whole number.
+    pub fn float_round(&mut self, reg: u8) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.float_round(reg),
+            Inner::X86_64(a) => a.float_round(reg),
+        }
+    }
+
+    /// X0 = decimal `float_reg` times the whole number in `int_reg`.
+    pub fn float_mul_int(&mut self, float_reg: u8, int_reg: u8) {
+        match &mut self.inner {
+            Inner::AArch64(a) => a.float_mul_int(float_reg, int_reg),
+            Inner::X86_64(a) => a.float_mul_int(float_reg, int_reg),
         }
     }
 

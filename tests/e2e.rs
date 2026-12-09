@@ -2157,6 +2157,47 @@ fn build_test_shared_object(aarch64: bool) -> Vec<u8> {
 }
 
 #[test]
+fn decimal_numbers_compute_and_print() {
+    let src = concat!(
+        "say 1.5\n",
+        "say 1.5 + 2.25\n",
+        "say 10.0 / 4.0\n",
+        "say 1.5 is less than 2.0\n",
+        "say 1.5 is 1.5\n",
+        "say decimal of 3\n",
+        "say whole of 3.9\n",
+        "say rounded of 3.5\n",
+        "say -2.5\n",
+        "\n",
+        "to average with a as a decimal number and b as a decimal number:\n",
+        "    give back (a + b) / 2.0\n",
+        "say average with 1.5 and 2.5\n",
+        "say 0.1 + 0.2\n",
+        "say 1.0 / 3.0\n",
+    );
+    let (stdout, stderr, code) = run_full("decimals", src);
+    assert_eq!(
+        stdout,
+        concat!(
+            "1.5\n",
+            "3.75\n",
+            "2.5\n",
+            "true\n",
+            "true\n",
+            "3.0\n",
+            "3\n",
+            "4\n",
+            "-2.5\n",
+            "2.0\n",
+            "0.3\n",
+            "0.333333\n",
+        )
+    );
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn the_ffi_loader_maps_and_calls_a_shared_object() {
     if cfg!(windows) {
         // Reserving executable memory is Linux-only for now.

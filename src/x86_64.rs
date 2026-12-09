@@ -15,6 +15,7 @@ use crate::aarch64::{
     CC_EQ, CC_GE, CC_GT, CC_LE, CC_LT, CC_NE, IMAGE_BASE, SP, TEXT_OFFSET, X0, X1, X2, X3, X4, X5,
     X8, XZR,
 };
+use crate::ast::BinOp;
 use crate::backend::{
     WIN_GUI_EVENT_CONTROL_OFFSET, WIN_GUI_EVENT_COUNT_OFFSET, WIN_GUI_EVENT_KIND_OFFSET,
     WIN_GUI_EVENT_VALUE_OFFSET, WIN_GUI_FN_DEF_WINDOW_PROC, WIN_GUI_FN_POST_QUIT_MESSAGE,
@@ -1045,6 +1046,142 @@ impl Asm {
         self.load_vreg(RAX, address);
         self.u8(0xFF);
         self.u8(0xD0);
+        self.store_vreg(X0, RAX);
+    }
+
+    // ---- decimal numbers ------------------------------------------------
+
+    /// `movq xmm, r64` and `movq r64, xmm`.
+    fn movq_xmm_gpr(&mut self, xmm: u8, gpr: u8) {
+        self.u8(0x66);
+        self.u8(0x48);
+        self.u8(0x0F);
+        self.u8(0x6E);
+        self.u8(0xC0 | ((xmm & 7) << 3) | (gpr & 7));
+    }
+
+    fn movq_gpr_xmm(&mut self, gpr: u8, xmm: u8) {
+        self.u8(0x66);
+        self.u8(0x48);
+        self.u8(0x0F);
+        self.u8(0x7E);
+        self.u8(0xC0 | ((xmm & 7) << 3) | (gpr & 7));
+    }
+
+    /// X0 = left OP right for decimal values.
+    pub fn float_binary(&mut self, op: BinOp, left: u8, right: u8) {
+        self.load_vreg(RAX, left);
+        self.movq_xmm_gpr(0, RAX);
+        self.load_vreg(RAX, right);
+        self.movq_xmm_gpr(1, RAX);
+        let opcode = match op {
+            BinOp::Add => 0x58,
+            BinOp::Sub => 0x5C,
+            BinOp::Mul => 0x59,
+            BinOp::Div => 0x5E,
+            _ => 0x58,
+        };
+        self.u8(0xF2);
+        self.u8(0x0F);
+        self.u8(opcode);
+        self.u8(0xC1); // xmm0 = xmm0 OP xmm1
+        self.movq_gpr_xmm(RAX, 0);
+        self.store_vreg(X0, RAX);
+    }
+
+    /// X0 = 1 when `left OP right`, else 0.
+    pub fn float_compare(&mut self, op: BinOp, left: u8, right: u8) {
+        self.load_vreg(RAX, left);
+        self.movq_xmm_gpr(0, RAX);
+        self.load_vreg(RAX, right);
+        self.movq_xmm_gpr(1, RAX);
+        self.u8(0x66);
+        self.u8(0x0F);
+        self.u8(0x2E);
+        self.u8(0xC1); // ucomisd xmm0, xmm1
+        let cc = match op {
+            BinOp::Eq => 0x94,
+            BinOp::NotEq => 0x95,
+            BinOp::Lt => 0x92,
+            BinOp::LtEq => 0x96,
+            BinOp::Gt => 0x97,
+            BinOp::GtEq => 0x93,
+            _ => 0x94,
+        };
+        self.u8(0x0F);
+        self.u8(cc);
+        self.u8(0xC0); // setcc al
+        self.u8(0x0F);
+        self.u8(0xB6);
+        self.u8(0xC0); // movzx eax, al
+        self.store_vreg(X0, RAX);
+    }
+
+    /// X0 = -reg.
+    pub fn float_negate(&mut self, reg: u8) {
+        self.load_vreg(RAX, reg);
+        self.movq_xmm_gpr(0, RAX);
+        self.mov_phys_imm64(RCX, 0x8000_0000_0000_0000);
+        self.movq_xmm_gpr(1, RCX);
+        self.u8(0x66);
+        self.u8(0x0F);
+        self.u8(0x57);
+        self.u8(0xC1); // xorpd xmm0, xmm1
+        self.movq_gpr_xmm(RAX, 0);
+        self.store_vreg(X0, RAX);
+    }
+
+    /// X0 = (decimal) reg.
+    pub fn float_from_int(&mut self, reg: u8) {
+        self.load_vreg(RAX, reg);
+        self.u8(0xF2);
+        self.u8(0x48);
+        self.u8(0x0F);
+        self.u8(0x2A);
+        self.u8(0xC0); // cvtsi2sd xmm0, rax
+        self.movq_gpr_xmm(RAX, 0);
+        self.store_vreg(X0, RAX);
+    }
+
+    /// X0 = trunc(reg).
+    pub fn float_to_int(&mut self, reg: u8) {
+        self.load_vreg(RAX, reg);
+        self.movq_xmm_gpr(0, RAX);
+        self.u8(0xF2);
+        self.u8(0x48);
+        self.u8(0x0F);
+        self.u8(0x2C);
+        self.u8(0xC0); // cvttsd2si rax, xmm0
+        self.store_vreg(X0, RAX);
+    }
+
+    /// X0 = round(reg), to the nearest whole number.
+    pub fn float_round(&mut self, reg: u8) {
+        self.load_vreg(RAX, reg);
+        self.movq_xmm_gpr(0, RAX);
+        self.u8(0xF2);
+        self.u8(0x48);
+        self.u8(0x0F);
+        self.u8(0x2D);
+        self.u8(0xC0); // cvtsd2si rax, xmm0
+        self.store_vreg(X0, RAX);
+    }
+
+    /// X0 = float_reg * (decimal) int_reg.
+    pub fn float_mul_int(&mut self, float_reg: u8, int_reg: u8) {
+        self.load_vreg(RAX, float_reg);
+        self.movq_xmm_gpr(0, RAX);
+        self.load_vreg(RAX, int_reg);
+        self.u8(0xF2);
+        self.u8(0x48);
+        self.u8(0x0F);
+        self.u8(0x2A);
+        self.u8(0xC8); // cvtsi2sd xmm1, rax
+        self.u8(0xF2);
+        self.u8(0x0F);
+        self.u8(0x59);
+        self.u8(0xC1); // mulsd xmm0, xmm1
+        self.movq_gpr_xmm(RAX, 0);
         self.store_vreg(X0, RAX);
     }
 

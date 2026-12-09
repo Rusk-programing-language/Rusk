@@ -35,6 +35,7 @@ const STOP: &str = "\0rusk-stop";
 #[derive(Debug, Clone, PartialEq)]
 enum Value {
     Int(i64),
+    Float(f64),
     Str(Vec<u8>),
     Bool(bool),
     /// A list is owned by one name at a time, just as a pointer is moved in a
@@ -69,6 +70,7 @@ impl Value {
     fn display(&self) -> String {
         match self {
             Value::Int(n) => n.to_string(),
+            Value::Float(n) => n.to_string(),
             Value::Bool(b) => b.to_string(),
             Value::Str(bytes) => quote(bytes),
             Value::Array(items) => {
@@ -884,6 +886,7 @@ impl Session {
     fn eval(&mut self, expr: &Expr, env: &mut HashMap<String, Value>) -> Result<Value, String> {
         match expr {
             Expr::Int(n) => Ok(Value::Int(*n)),
+            Expr::Float(n) => Ok(Value::Float(*n)),
             Expr::Str(s) => Ok(Value::Str(s.as_bytes().to_vec())),
             Expr::Bool(b) => Ok(Value::Bool(*b)),
             Expr::Var(name) => {
@@ -1052,6 +1055,7 @@ impl Session {
                     Ok(Value::Array(Rc::new(RefCell::new(copied))))
                 }
                 Value::Int(n) => Ok(Value::Int(n)),
+                Value::Float(n) => Ok(Value::Float(n)),
                 Value::Bool(b) => Ok(Value::Bool(b)),
                 Value::Record {
                     kind,
@@ -1069,6 +1073,33 @@ impl Session {
                 Value::Nothing => Err(format!(
                     "line {}: there's nothing to copy — that function gives nothing back",
                     self.line
+                )),
+            },
+            Expr::ToDecimal(inner) => match self.eval(inner, env)? {
+                Value::Int(n) => Ok(Value::Float(n as f64)),
+                Value::Float(n) => Ok(Value::Float(n)),
+                other => Err(format!(
+                    "line {}: 'decimal of' needs a number, but this is {}",
+                    self.line,
+                    kind_name(&other)
+                )),
+            },
+            Expr::ToWhole(inner) => match self.eval(inner, env)? {
+                Value::Float(n) => Ok(Value::Int(n as i64)),
+                Value::Int(n) => Ok(Value::Int(n)),
+                other => Err(format!(
+                    "line {}: 'whole of' needs a number, but this is {}",
+                    self.line,
+                    kind_name(&other)
+                )),
+            },
+            Expr::ToRounded(inner) => match self.eval(inner, env)? {
+                Value::Float(n) => Ok(Value::Int(n.round() as i64)),
+                Value::Int(n) => Ok(Value::Int(n)),
+                other => Err(format!(
+                    "line {}: 'rounded of' needs a number, but this is {}",
+                    self.line,
+                    kind_name(&other)
                 )),
             },
             Expr::Field { record, name } => {
@@ -1416,6 +1447,7 @@ impl Session {
                 let value = self.eval(inner, env)?;
                 match (op, value) {
                     (UnOp::Neg, Value::Int(n)) => Ok(Value::Int(n.wrapping_neg())),
+                    (UnOp::Neg, Value::Float(n)) => Ok(Value::Float(-n)),
                     (UnOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
                     (UnOp::Neg, other) => Err(format!(
                         "line {}: '-' flips a number, but this is {}",
@@ -1497,6 +1529,7 @@ impl Session {
         match op {
             Add => match (left, right) {
                 (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a.wrapping_add(b))),
+                (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
                 (Value::Str(mut a), Value::Str(b)) => {
                     a.extend_from_slice(&b);
                     Ok(Value::Str(a))
@@ -1509,6 +1542,15 @@ impl Session {
                 )),
             },
             Sub | Mul | Div => {
+                if let (Value::Float(a), Value::Float(b)) = (&left, &right) {
+                    let value = match op {
+                        Sub => a - b,
+                        Mul => a * b,
+                        Div => a / b,
+                        _ => unreachable!(),
+                    };
+                    return Ok(Value::Float(value));
+                }
                 let (Value::Int(a), Value::Int(b)) = (left, right) else {
                     return Err(format!(
                         "line {}: '{}' works on numbers",
@@ -1527,6 +1569,9 @@ impl Session {
             Eq | NotEq | Lt | LtEq | Gt | GtEq => {
                 let ordering = match (&left, &right) {
                     (Value::Int(a), Value::Int(b)) => a.cmp(b),
+                    (Value::Float(a), Value::Float(b)) => {
+                        a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Less)
+                    }
                     (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
                     (Value::Str(a), Value::Str(b)) => a.as_slice().cmp(b.as_slice()),
                     (a, b) => {
@@ -1844,6 +1889,7 @@ impl Session {
 fn copy_value(value: &Value) -> Value {
     match value {
         Value::Int(n) => Value::Int(*n),
+        Value::Float(n) => Value::Float(*n),
         Value::Bool(b) => Value::Bool(*b),
         Value::Str(bytes) => Value::Str(bytes.clone()),
         Value::Array(items) => {
@@ -1881,6 +1927,7 @@ fn restore(env: &mut HashMap<String, Value>, name: &str, previous: Option<Value>
 fn kind_name(value: &Value) -> &'static str {
     match value {
         Value::Int(_) => "a number",
+        Value::Float(_) => "a decimal number",
         Value::Str(_) => "text",
         Value::Bool(_) => "a truth value",
         Value::Array(_) => "a list",
@@ -1922,6 +1969,7 @@ fn write_value_err(value: &Value, newline: bool) -> io::Result<()> {
 fn write_value_impl<W: Write>(out: &mut W, value: &Value, newline: bool) -> io::Result<()> {
     match value {
         Value::Int(n) => write!(out, "{n}")?,
+        Value::Float(n) => write!(out, "{n}")?,
         Value::Str(bytes) => out.write_all(bytes)?,
         Value::Bool(b) => write!(out, "{}", if *b { "true" } else { "false" })?,
         Value::Array(items) => {
@@ -1995,6 +2043,7 @@ fn read_stdin_byte() -> Result<Vec<u8>, String> {
 fn write_value_to<W: Write>(out: &mut W, value: &Value) -> io::Result<()> {
     match value {
         Value::Int(n) => write!(out, "{n}")?,
+        Value::Float(n) => write!(out, "{n}")?,
         Value::Str(bytes) => out.write_all(bytes)?,
         Value::Bool(b) => write!(out, "{}", if *b { "true" } else { "false" })?,
         Value::Array(items) => {

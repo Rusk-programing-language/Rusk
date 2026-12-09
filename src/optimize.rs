@@ -151,6 +151,9 @@ fn fold_expr(expr: Expr, stats: &mut Stats) -> Expr {
         Expr::ByteAt(address) => Expr::ByteAt(Box::new(fold_expr(*address, stats))),
         Expr::ByteValue(text) => Expr::ByteValue(Box::new(fold_expr(*text, stats))),
         Expr::NumberAt(address) => Expr::NumberAt(Box::new(fold_expr(*address, stats))),
+        Expr::ToDecimal(inner) => Expr::ToDecimal(Box::new(fold_expr(*inner, stats))),
+        Expr::ToWhole(inner) => Expr::ToWhole(Box::new(fold_expr(*inner, stats))),
+        Expr::ToRounded(inner) => Expr::ToRounded(Box::new(fold_expr(*inner, stats))),
         Expr::CallForeign { address, args } => Expr::CallForeign {
             address: Box::new(fold_expr(*address, stats)),
             args: args.into_iter().map(|a| fold_expr(a, stats)).collect(),
