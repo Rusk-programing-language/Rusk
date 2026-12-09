@@ -1,10 +1,10 @@
-# The Rusk Language — Specification v1.3.1
+# The Rusk Language — Specification v1.3.2
 
 Rusk is a small, English-shaped language with an ahead-of-time compiler that
-emits native machine code directly. This document describes exactly what v1.3.1
+emits native machine code directly. This document describes exactly what v1.3.2
 accepts and what it guarantees.
 
-Status: **v1.3.1, Linux on AArch64 and x86-64, plus experimental Windows
+Status: **v1.3.2, Linux on AArch64 and x86-64, plus experimental Windows
 x86-64 output**. The compiler also builds and runs on Windows x86-64. Windows
 x86-64 programs can create native GUI windows through the `simple` primaries;
 on other targets those primaries are safe no-ops. Toast files (`.tst`) can hold
@@ -1592,7 +1592,8 @@ added `wait for` and `read up to` along with the `buffer`, `io`, and
 `byte at`, `make code ready`, and `call foreign`, with the `cffi` and
 `rskffi` libraries. v1.3.1 expanded `wheat` with a buffered screen grid,
 list, tabs, scrollbar, and chart widgets, and a layout constraint
-resolver.
+resolver. v1.3.2 added kinds and records, an ELF loader with raw memory
+primaries, and decimal numbers.
 What remains:
 
 - full self-hosting: writing the Rusk compiler itself in Rusk. The current
