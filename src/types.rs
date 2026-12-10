@@ -1221,6 +1221,28 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
             }
             Ok(Some(Ty::Int))
         }
+        Expr::WaitAny {
+            descriptors,
+            millis,
+        } => {
+            let t = type_of(descriptors, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Array(Elem::INT) {
+                    return Err(format!(
+                        "'wait for one of' needs a list of numbers, but this is {t}"
+                    ));
+                }
+            }
+            let t = type_of(millis, scope, sigs)?;
+            if let Some(t) = t {
+                if t != Ty::Int {
+                    return Err(format!(
+                        "'wait for one of' needs the timeout as a number, but this is {t}"
+                    ));
+                }
+            }
+            Ok(Some(Ty::Int))
+        }
         Expr::ReadUpTo { socket, count } => {
             let t = type_of(socket, scope, sigs)?;
             if let Some(t) = t {

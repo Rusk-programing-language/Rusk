@@ -493,6 +493,13 @@ impl<'a> Checker<'a> {
                 self.expr(socket, scope, Use::Read)?;
                 self.expr(count, scope, Use::Read)?;
             }
+            Expr::WaitAny {
+                descriptors,
+                millis,
+            } => {
+                self.expr(descriptors, scope, Use::Read)?;
+                self.expr(millis, scope, Use::Read)?;
+            }
             Expr::MapCode(count) => self.expr(count, scope, Use::Read)?,
             Expr::ByteAt(address) => self.expr(address, scope, Use::Read)?,
             Expr::ByteValue(text) => self.expr(text, scope, Use::Read)?,

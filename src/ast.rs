@@ -360,6 +360,12 @@ pub enum Expr {
         socket: Box<Expr>,
         count: Box<Expr>,
     },
+    /// `wait for one of DESCRIPTORS for MS milliseconds` — the 1-based index
+    /// of the first ready descriptor, 0 on timeout, -1 on error.
+    WaitAny {
+        descriptors: Box<Expr>,
+        millis: Box<Expr>,
+    },
     /// `reserve N bytes of code` — executable memory, or 0 when unavailable.
     MapCode(Box<Expr>),
     /// `byte at ADDRESS` — one byte of memory, as a number.
@@ -707,6 +713,10 @@ fn collect_free_expr(
         | Expr::Connect { host: a, port: b }
         | Expr::WaitFor {
             socket: a,
+            millis: b,
+        }
+        | Expr::WaitAny {
+            descriptors: a,
             millis: b,
         }
         | Expr::ReadUpTo {

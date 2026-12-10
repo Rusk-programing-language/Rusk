@@ -2157,6 +2157,33 @@ fn build_test_shared_object(aarch64: bool) -> Vec<u8> {
 }
 
 #[test]
+fn waiting_on_several_descriptors_and_the_event_loop() {
+    let src = concat!(
+        "import \"event\"\n",
+        "\n",
+        "say wait for one of (an empty list of numbers) for 1 milliseconds\n",
+        "let server be listen at 45917\n",
+        "let client be connect to \"127.0.0.1\" at 45917\n",
+        "let conn be accept from server\n",
+        "send \"ok\" to client\n",
+        "say wait for one of [conn] for 100 milliseconds\n",
+        "say read up to 2 bytes from conn\n",
+        "say wait for one of [conn] for 10 milliseconds\n",
+        "close conn\n",
+        "close client\n",
+        "close server\n",
+        "\n",
+        "let yes be a function:\n",
+        "    give back true\n",
+        "say event_run_once with (event_watch with event_new and yes) and 0\n",
+    );
+    let (stdout, stderr, code) = run_full("select_and_event", src);
+    assert_eq!(stdout, "0\n1\nok\n0\n1\n");
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn decimal_numbers_compute_and_print() {
     let src = concat!(
         "say 1.5\n",

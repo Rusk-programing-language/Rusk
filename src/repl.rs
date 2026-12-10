@@ -1316,6 +1316,48 @@ impl Session {
                     None => Ok(Value::Int(-1)),
                 }
             }
+            Expr::WaitAny {
+                descriptors,
+                millis,
+            } => {
+                let descriptors = match self.eval(descriptors, env)? {
+                    Value::Array(items) => items,
+                    other => {
+                        return Err(format!(
+                            "line {}: 'wait for one of' needs a list of numbers, but this is {}",
+                            self.line,
+                            kind_name(&other)
+                        ))
+                    }
+                };
+                let millis = self.eval_int(millis, env)?;
+                let deadline = std::time::Instant::now()
+                    + Duration::from_millis(millis.max(0) as u64);
+                loop {
+                    let items = descriptors.borrow();
+                    for (index, value) in items.iter().enumerate() {
+                        let Value::Int(descriptor) = value else {
+                            continue;
+                        };
+                        if let Some(Connection::Stream(stream)) = self.connections.get(descriptor) {
+                            if stream.set_nonblocking(true).is_ok() {
+                                let mut byte = [0u8; 1];
+                                let ready = stream.peek(&mut byte).is_ok();
+                                let _ = stream.set_nonblocking(false);
+                                if ready {
+                                    return Ok(Value::Int(index as i64 + 1));
+                                }
+                            }
+                        }
+                    }
+                    drop(items);
+                    if std::time::Instant::now() >= deadline {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Ok(Value::Int(0))
+            }
             Expr::ReadUpTo { socket, count } => {
                 let socket = self.eval_int(socket, env)?;
                 let count = self.eval_int(count, env)?;

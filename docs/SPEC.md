@@ -208,6 +208,7 @@ send "hello\n" to client       # write every byte
 say read line from peer        # one line, without its newline
 say read all from peer         # everything to end of stream
 say wait for peer for 100 milliseconds  # 1 ready, 0 timeout, -1 error
+say wait for one of [peer, 0] for 100 milliseconds  # 1-based ready index
 say read up to 512 bytes from peer      # one bounded read
 close peer                     # close a connection or listener
 close client
@@ -301,6 +302,11 @@ Rules:
   timeout passes, and `-1` when the call fails or the descriptor is invalid or
   broken. A negative timeout is treated as `0`; a timeout of `0` only checks.
   The word `milliseconds` after the timeout is optional.
+- `wait for one of DESCRIPTORS for MS milliseconds` polls a whole list of
+  descriptors at once (the list holds numbers). It gives back the 1-based
+  position of the first descriptor with something to report, `0` when the
+  timeout passes, and `-1` when the call fails. The timeout rule and the
+  optional `milliseconds` word are the same as the single-descriptor form.
 - `read up to N bytes from SOCKET` does one `read(2)` of at most N bytes and
   gives back fresh text. It gives empty text at end of stream, on a bad
   descriptor, or when the read would block. A count of zero or less reads

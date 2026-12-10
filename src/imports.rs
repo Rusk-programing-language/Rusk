@@ -760,6 +760,13 @@ impl Rewriter<'_> {
                 socket: Box::new(self.expr(*socket, locals)),
                 count: Box::new(self.expr(*count, locals)),
             },
+            Expr::WaitAny {
+                descriptors,
+                millis,
+            } => Expr::WaitAny {
+                descriptors: Box::new(self.expr(*descriptors, locals)),
+                millis: Box::new(self.expr(*millis, locals)),
+            },
             Expr::MapCode(count) => Expr::MapCode(Box::new(self.expr(*count, locals))),
             Expr::ByteAt(address) => Expr::ByteAt(Box::new(self.expr(*address, locals))),
             Expr::ByteValue(text) => Expr::ByteValue(Box::new(self.expr(*text, locals))),

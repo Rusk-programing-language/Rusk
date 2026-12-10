@@ -1,0 +1,65 @@
+# event.rk — a cooperative event loop written in Rusk.
+#
+# Import it with `import "event"`. Every public name starts with `event_`.
+# A loop is a list of handlers. Each handler is a function that takes no
+# arguments, does one small piece of work, and gives back a truth value saying
+# whether it did anything:
+#
+#     import "event"
+#     import "io"
+#
+#     let handler be a function giving back a truth value:
+#         if io_ready with 0:
+#             say "input: " + (read up to 80 bytes from 0)
+#             give back true
+#         give back false
+#
+#     let loop be event_new
+#     set loop to event_watch with loop and handler
+#     say event_run_once with loop and 100
+#
+# This is concurrency without threads: one handler runs at a time, and a
+# handler that has nothing to do gives back false so the loop can sleep.
+# Combining it with `wait for` / `read up to` keeps a terminal program
+# responsive while it waits for a key, a socket, or a shell.
+
+# An empty loop.
+to event_new:
+    give back an empty list of functions giving back a truth value
+
+# Add one handler to the loop.
+to event_watch with handlers as a list of functions giving back a truth value and handler as a function giving back a truth value:
+    add handler to handlers
+    give back handlers
+
+# Wait for `millis` milliseconds without spinning. `wait for` ignores a
+# negative descriptor, so it becomes a plain timeout.
+to event_sleep with millis as number:
+    if millis is more than 0:
+        wait for -1 for millis milliseconds
+
+# Run every handler once and give back how many did something. When none did,
+# sleep for up to `millis` milliseconds before giving back 0.
+to event_run_once with handlers as a view of a list of functions giving back a truth value and millis as number:
+    let ran be 0
+    for each handler in handlers:
+        if call handler:
+            set ran to ran + 1
+    if ran is 0:
+        event_sleep with millis
+    give back ran
+
+# Run `rounds` turns of the loop and give back the total number of handlers
+# that did something.
+to event_run with handlers as a view of a list of functions giving back a truth value and rounds as number and millis as number:
+    let i be 0
+    let total be 0
+    while i is less than rounds:
+        set total to total + (event_run_once with handlers and millis)
+        set i to i + 1
+    give back total
+
+# The 1-based index of the first ready descriptor, 0 on timeout, or -1 on
+# error. A thin wrapper over `wait for one of`.
+to event_ready with descriptors as view of a list of numbers and millis as number:
+    give back wait for one of descriptors for millis milliseconds

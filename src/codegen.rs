@@ -288,6 +288,7 @@ pub fn compile_for_with_optimization(
     cg.emit_send_text();
     cg.emit_close_socket();
     cg.emit_wait_socket();
+    cg.emit_wait_any();
     cg.emit_read_up_to();
     cg.emit_map_code();
     cg.emit_flush_code();
@@ -2434,6 +2435,28 @@ impl Codegen {
                 self.asm.pop_reg(X0);
                 self.asm.bl_label("read_up_to");
                 Ok(Ty::Str)
+            }
+            Expr::WaitAny {
+                descriptors,
+                millis,
+            } => {
+                let ty = self.expr(descriptors)?;
+                if ty != Ty::Array(Elem::INT) {
+                    return Err(format!(
+                        "'wait for one of' needs a list of numbers, but this is {ty}"
+                    ));
+                }
+                self.asm.push_reg(X0);
+                let ty = self.expr(millis)?;
+                if ty != Ty::Int {
+                    return Err(format!(
+                        "'wait for one of' needs the timeout as a number, but this is {ty}"
+                    ));
+                }
+                self.asm.mov_reg_reg(X1, X0);
+                self.asm.pop_reg(X0);
+                self.asm.bl_label("wait_any");
+                Ok(Ty::Int)
             }
             Expr::MapCode(count) => {
                 let ty = self.expr(count)?;
@@ -5210,6 +5233,117 @@ impl Codegen {
         }
         self.asm.pop_reg(X9);
         Ok(Ty::Int)
+    }
+
+    /// `wait_any`: X0 = list of descriptor numbers, X1 = timeout in
+    /// milliseconds. Gives back the 1-based index of the first ready
+    /// descriptor, 0 on timeout, and -1 on error.
+    fn emit_wait_any(&mut self) {
+        let a = &mut self.asm;
+
+        a.label("wait_any");
+        a.sub_imm(SP, SP, 80);
+        a.str(X19, SP, 0);
+        a.str(X20, SP, 8);
+        a.str(X21, SP, 16);
+        a.str(X22, SP, 24);
+        a.str(X23, SP, 32);
+        a.str(X24, SP, 40);
+        a.str(X25, SP, 48);
+        a.str(X30, SP, 56);
+
+        a.mov_reg_reg(X19, X0); // descriptors
+        a.mov_reg_reg(X21, X1); // timeout
+        a.ldr(X20, X19, 0); // count
+
+        // One pollfd per descriptor, plus a little slack for an empty list.
+        a.mov_imm64(X1, 8);
+        a.mul_reg_reg(X0, X20, X1);
+        a.add_imm(X0, X0, 8);
+        a.bl_label("heap_alloc");
+        a.mov_reg_reg(X22, X0); // pollfds
+
+        a.add_imm(X24, X19, 16); // items
+        a.mov_reg_reg(X25, X22); // cursor
+        a.movz_reg(X23, 0); // index
+        a.label("wait_any_fill");
+        a.cmp_reg_reg(X23, X20);
+        a.bcond_label(CC_GE, "wait_any_filled");
+        a.ldr(X0, X24, 0);
+        a.str(X0, X25, 0);
+        a.movz_reg(X0, POLLIN as u16);
+        a.strb(X0, X25, 4);
+        a.strb(XZR, X25, 5);
+        a.strb(XZR, X25, 6);
+        a.strb(XZR, X25, 7);
+        a.add_imm(X24, X24, 8);
+        a.add_imm(X25, X25, 8);
+        a.add_imm(X23, X23, 1);
+        a.b_label("wait_any_fill");
+
+        a.label("wait_any_filled");
+        a.cmp_reg_reg(X21, XZR);
+        a.bcond_label(CC_GE, "wait_any_timeout_ok");
+        a.movz_reg(X21, 0);
+        a.label("wait_any_timeout_ok");
+        a.mov_data_addr(X25, TIMESPEC_OFFSET);
+        a.mov_imm64(X2, 1000);
+        a.udiv_reg_reg(X3, X21, X2);
+        a.str(X3, X25, 0);
+        a.mul_reg_reg(X4, X3, X2);
+        a.sub_reg_reg(X5, X21, X4);
+        a.mov_imm64(X2, 1_000_000);
+        a.mul_reg_reg(X5, X5, X2);
+        a.str(X5, X25, 8);
+
+        a.mov_reg_reg(X0, X22);
+        a.mov_reg_reg(X1, X20);
+        a.mov_reg_reg(X2, X25);
+        a.movz_reg(X3, 0);
+        a.mov_imm64(X8, SYS_PPOLL);
+        a.svc();
+        a.cmp_reg_reg(X0, XZR);
+        a.bcond_label(CC_LT, "wait_any_error");
+        a.bcond_label(CC_EQ, "wait_any_timeout");
+
+        a.movz_reg(X23, 0);
+        a.mov_reg_reg(X25, X22);
+        a.label("wait_any_scan");
+        a.cmp_reg_reg(X23, X20);
+        a.bcond_label(CC_GE, "wait_any_timeout");
+        a.ldrh(X0, X25, 6);
+        a.cmp_reg_reg(X0, XZR);
+        a.bcond_label(CC_NE, "wait_any_found");
+        a.add_imm(X25, X25, 8);
+        a.add_imm(X23, X23, 1);
+        a.b_label("wait_any_scan");
+
+        a.label("wait_any_found");
+        a.add_imm(X0, X23, 1);
+        a.b_label("wait_any_release");
+
+        a.label("wait_any_timeout");
+        a.movz_reg(X0, 0);
+        a.b_label("wait_any_release");
+
+        a.label("wait_any_error");
+        a.mov_imm64(X0, (-1i64) as u64);
+
+        a.label("wait_any_release");
+        a.mov_reg_reg(X23, X0);
+        a.mov_reg_reg(X0, X22);
+        a.bl_label("heap_free");
+        a.mov_reg_reg(X0, X23);
+        a.ldr(X19, SP, 0);
+        a.ldr(X20, SP, 8);
+        a.ldr(X21, SP, 16);
+        a.ldr(X22, SP, 24);
+        a.ldr(X23, SP, 32);
+        a.ldr(X24, SP, 40);
+        a.ldr(X25, SP, 48);
+        a.ldr(X30, SP, 56);
+        a.add_imm(SP, SP, 80);
+        a.ret();
     }
 
     /// `read_up_to`: X0 = descriptor, X1 = byte limit. Gives back at most that

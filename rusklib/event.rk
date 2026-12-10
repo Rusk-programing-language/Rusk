@@ -1,0 +1,2 @@
+# event.rk — compatibility shim for rusklib/event/event.rk.
+import "event/event"

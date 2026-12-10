@@ -147,6 +147,13 @@ fn fold_expr(expr: Expr, stats: &mut Stats) -> Expr {
             socket: Box::new(fold_expr(*socket, stats)),
             count: Box::new(fold_expr(*count, stats)),
         },
+        Expr::WaitAny {
+            descriptors,
+            millis,
+        } => Expr::WaitAny {
+            descriptors: Box::new(fold_expr(*descriptors, stats)),
+            millis: Box::new(fold_expr(*millis, stats)),
+        },
         Expr::MapCode(count) => Expr::MapCode(Box::new(fold_expr(*count, stats))),
         Expr::ByteAt(address) => Expr::ByteAt(Box::new(fold_expr(*address, stats))),
         Expr::ByteValue(text) => Expr::ByteValue(Box::new(fold_expr(*text, stats))),

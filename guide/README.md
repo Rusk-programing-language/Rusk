@@ -1115,6 +1115,9 @@ close server
   when ready, `0` on timeout, and `-1` on error. A timeout of `0` only checks.
 - `read up to N bytes from SOCKET` reads once and gives back at most N bytes.
   It gives back empty text when nothing is left, so pair it with `wait for`.
+- `wait for one of DESCRIPTORS for MS milliseconds` watches a whole list of
+  descriptors at once and gives back the 1-based position of the first ready
+  one, or `0` on timeout.
 
 ```rusk
 let ready be wait for connection for 100 milliseconds
@@ -1717,7 +1720,7 @@ them.
 | `ruskmods/` | generic modules: `math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`, `base64`, `url`, `template`, `diff`, `bytes`, `buffer`, `maps`, `result`, `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip` |
 | `ruskmods/installwork/` | Rusk package registry, version requirements, resolver, archives, install prefix, and CLI |
 | `ruskmods/npmwork/` | npm/JS/TS framework: manifest, registry, resolver, installer, lock, global, project, and CLI |
-| `rusklib/http/`, `cache/`, `database/`, `fs_fast/`, `platform/`, `term/`, `bench/`, `clock/`, `env/`, `io/`, `rsktrace/`, `cffi/`, `rskffi/` | system/IO helpers that shell out, read the environment, wait on descriptors, record traces, or call native code |
+| `rusklib/http/`, `cache/`, `database/`, `fs_fast/`, `platform/`, `term/`, `bench/`, `clock/`, `env/`, `io/`, `event/`, `rsktrace/`, `cffi/`, `rskffi/` | system/IO helpers that shell out, read the environment, wait on descriptors, run event loops, record traces, or call native code |
 | `rusklib/files/files.rk` | canonical file and directory helpers; `rusklib/files.rk` forwards to it |
 | `rusklib/rusklib.rk` | one import that pulls in the whole helper bundle |
 | `rusklib/wheat/` | **wheat**, the terminal UI library: widths, colours, styles, boxes, tables, progress bars, panels, layout, and themes |

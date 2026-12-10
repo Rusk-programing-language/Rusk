@@ -1595,6 +1595,17 @@ impl Parser {
                 if word == "wait" {
                     self.bump(); // "wait"
                     self.need_word("for", "after 'wait',")?;
+                    if self.eat_word("one") {
+                        self.need_word("of", "after 'wait for one',")?;
+                        let descriptors = self.expr(false)?;
+                        self.need_word("for", "after the descriptors in 'wait for one of',")?;
+                        let millis = self.expr(true)?;
+                        self.eat_word("milliseconds");
+                        return Ok(Expr::WaitAny {
+                            descriptors: Box::new(descriptors),
+                            millis: Box::new(millis),
+                        });
+                    }
                     let socket = self.expr(false)?;
                     self.need_word("for", "after the descriptor in 'wait for',")?;
                     let millis = self.expr(true)?;

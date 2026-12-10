@@ -76,6 +76,7 @@ the language's own file primitives instead. The canonical source is
 | `rsktrace/rsktrace.rk` | `rsktrace_` | timestamped trace lines, spans, rendering, emitting, and writing |
 | `cffi/cffi.rk` | `cffi_` | low-level native calls: executable memory, byte writes, cache publish, C-ABI calls, and a small ELF loader |
 | `rskffi/rskffi.rk` | `rskffi_` | a friendlier wrapper over `cffi` with list-based calls |
+| `event/event.rk` | `event_` | a cooperative handler loop, sleeping, and multi-descriptor readiness |
 
 Rusk has no native TLS, DNS, clock, or hashing primitive. `http` uses `curl`
 for DNS and TLS; `bench` and `clock` use `date +%s%N`; `clock_wait` uses
@@ -197,6 +198,7 @@ modes, and the limits.
 - `installwork` and `npmwork`
 - the system modules `http`, `cache`, `database`, `fs_fast`, `platform`, `term`, `bench`, `clock`, `env`, `rsktrace`
 - `cffi` and `rskffi` for native calls
+- `event` for a cooperative event loop
 - `io`, `files` and `wheat/wheat`
 
 The bundle mostly uses explicit relative imports so it works from a checkout and
