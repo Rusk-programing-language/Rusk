@@ -1,0 +1,24 @@
+# rpms.rk — one import for the Rusk package manager.
+#
+#     import "rpms"
+#
+# pulls in the package format, project metadata, installed state, building,
+# installing, updating, self-upgrade, the package index, progress output, and
+# the command line. A program that needs one piece can import it directly:
+#
+#     import "rpms/format"
+#     import "rpms/rpi"
+#
+# The imports are relative to this file, so the bundle works from a checkout
+# and from a copied module tree with the same layout.
+
+import "progress"
+import "format"
+import "project"
+import "state"
+import "build"
+import "install"
+import "update"
+import "self"
+import "rpi"
+import "cli"

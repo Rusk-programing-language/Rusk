@@ -1,0 +1,195 @@
+# rpi.rk — the Rusk Package Index.
+#
+# The index is a git checkout of
+# https://github.com/Rusk-programing-language/rpms-packges with this shape:
+#
+#     packages/
+#       hello/
+#         1.0.0.tea
+#         1.2.0.tea
+#       math/
+#         2.0.0.tea
+#
+# Every `.tea` file name is `NAME-VERSION.tea`, and the folder is the package
+# name. A checkout is just a folder, so a local mirror or a test fixture works
+# with every reader here.
+#
+# `rpi` also tracks what is installed: `rpi_status` compares the index against
+# the prefix's `installed.rk`, and `rpi_outdated` lists packages with a newer
+# version available.
+#
+#     import "rpi"
+#     say rpi_status with (rpi_default_dir) and "hello"
+#     say rpi_search with (rpi_default_dir) and "he"
+#     say rpi_outdated with (rpi_default_dir)
+
+import "text"
+import "fs"
+import "semver"
+import "format"
+import "state"
+import "install"
+
+# The index repository. `RPI_URL` overrides it for mirrors and tests.
+to rpi_url:
+    let override be environment "RPI_URL"
+    if override is not "":
+        give back override
+    give back "https://github.com/Rusk-programing-language/rpms-packges.git"
+
+# Where the checkout lives: `RPI_DIR`, or `$HOME/.rpms/index`.
+to rpi_default_dir:
+    let from_env be environment "RPI_DIR"
+    if from_env is not "":
+        give back from_env
+    give back (environment "HOME") + "/.rpms/index"
+
+# The packages folder inside an index.
+to rpi_packages_dir with dir as view of text:
+    give back dir + "/packages"
+
+# Clone the index, or fast-forward an existing checkout. True on success.
+to rpi_ensure with dir as view of text:
+    if fs_is_directory with dir:
+        give back (run command ("git -C " + (text_quote with dir) + " pull --ff-only")) is 0
+    give back (run command ("git clone " + (text_quote with (rpi_url)) + " " + (text_quote with dir))) is 0
+
+# True when the checkout's origin is the expected index repository.
+to rpi_check with dir as view of text:
+    if not (fs_is_directory with dir):
+        give back false
+    let out be (rpms_temp_dir) + "/rpi-remote.txt"
+    let status be run command ("git -C " + (text_quote with dir) + " remote get-url origin > " + (text_quote with out) + " 2>/dev/null")
+    if status is not 0 or not (file exists out):
+        give back false
+    give back (text_trim with (read file out)) is (rpi_url)
+
+# Remove the checkout.
+to rpi_clear with dir as view of text:
+    run command ("rm -rf " + (text_quote with dir))
+    give back not (file exists dir)
+
+# Every indexed package name, in folder order.
+to rpi_names with dir as view of text:
+    let out be an empty list of text
+    let packages be rpi_packages_dir with dir
+    if not (fs_is_directory with packages):
+        give back out
+    for each entry in (list directory packages):
+        if fs_is_directory with (packages + "/" + entry):
+            add entry to out
+    give back out
+
+# Every version of `name` in the index.
+to rpi_versions with dir as view of text and name as view of text:
+    let out be an empty list of text
+    let folder be (rpi_packages_dir with dir) + "/" + name
+    if not (fs_is_directory with folder):
+        give back out
+    for each entry in (list directory folder):
+        if rpms_tea_is_file with entry:
+            add (part 1 to ((length of entry) - 4) of entry) to out
+    give back out
+
+# The highest version of `name` in the index, or "".
+to rpi_latest_version with dir as view of text and name as view of text:
+    let best be ""
+    for each version in (rpi_versions with dir and name):
+        if best is "" or (semver_compare with version and best) is more than 0:
+            set best to version
+    give back best
+
+# The .tea path for the latest version of `name`, or "".
+to rpi_tea with dir as view of text and name as view of text:
+    let version be rpi_latest_version with dir and name
+    if version is "":
+        give back ""
+    give back (rpi_packages_dir with dir) + "/" + name + "/" + version + ".tea"
+
+# Indexed names that contain `needle`, ignoring case.
+to rpi_search with dir as view of text and needle as view of text:
+    let out be an empty list of text
+    let wanted be text_lower with needle
+    for each name in (rpi_names with dir):
+        if text_contains with (text_lower with name) and wanted:
+            add name to out
+    give back out
+
+# The installed version of `name` in `prefix`, or "".
+to rpi_installed_in with prefix as view of text and name as view of text:
+    give back rpms_state_find with prefix and name
+
+# The installed version of `name` in the default prefix, or "".
+to rpi_installed with name as view of text:
+    give back rpi_installed_in with (rpms_prefix) and name
+
+# One sentence describing a package's local and indexed state:
+#
+#     available 1.2.0         not installed, the index has it
+#     installed 1.0.0         installed, nothing newer
+#     update available 1.2.0  installed, the index is newer
+#     installed 1.0.0 (not indexed)
+#
+to rpi_status_in with dir as view of text and prefix as view of text and name as view of text:
+    let local be rpi_installed_in with prefix and name
+    let latest be rpi_latest_version with dir and name
+    if local is "":
+        if latest is "":
+            give back "missing"
+        give back "available " + latest
+    if latest is "":
+        give back "installed " + local + " (not indexed)"
+    if (semver_compare with latest and local) is more than 0:
+        give back "update available " + latest
+    give back "installed " + local
+
+# The same status against the default prefix.
+to rpi_status with dir as view of text and name as view of text:
+    give back rpi_status_in with dir and (rpms_prefix) and name
+
+# Every indexed package with its status, one line each.
+to rpi_statuses with dir as view of text:
+    let out be an empty list of text
+    for each name in (rpi_names with dir):
+        add (name + " " + (rpi_status with dir and name)) to out
+    give back out
+
+# Installed packages whose indexed version is newer, as
+# `name installed -> latest` lines.
+to rpi_outdated_in with dir as view of text and prefix as view of text:
+    let out be an empty list of text
+    for each line in (rpms_state_read with prefix):
+        let name be rpms_state_name with line
+        let installed be rpms_state_version with line
+        let latest be rpi_latest_version with dir and name
+        if latest is not "" and (semver_compare with latest and installed) is more than 0:
+            add (name + " " + installed + " -> " + latest) to out
+    give back out
+
+# The same list against the default prefix.
+to rpi_outdated with dir as view of text:
+    give back rpi_outdated_in with dir and (rpms_prefix)
+
+# Install the latest indexed version of `name` into `prefix`.
+to rpi_install_in with dir as view of text and prefix as view of text and name as view of text and checker as view of text:
+    let tea be rpi_tea with dir and name
+    if tea is "":
+        give back false
+    give back rpms_install with tea and prefix and checker
+
+# Install the latest indexed version into the default prefix.
+to rpi_install with dir as view of text and name as view of text and checker as view of text:
+    give back rpi_install_in with dir and (rpms_prefix) and name and checker
+
+# A short report for one package.
+to rpi_info with dir as view of text and name as view of text:
+    let latest be rpi_latest_version with dir and name
+    let shown be latest
+    if shown is "":
+        set shown to "not indexed"
+    let local be rpi_installed with name
+    let shown_local be local
+    if shown_local is "":
+        set shown_local to "not installed"
+    let versions be text_join with (rpi_versions with dir and name) and ", "
+    give back "name: " + name + "\ninstalled: " + shown_local + "\nlatest: " + shown + "\nstatus: " + (rpi_status with dir and name) + "\nversions: " + versions

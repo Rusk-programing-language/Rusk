@@ -1,0 +1,71 @@
+# update.rk — update and upgrade from a folder of .tea files.
+#
+# The cache is just a folder: any `.tea` in it is a candidate. `update`
+# reinstalls a package when the cache has a newer version, and `upgrade` is
+# the same operation with the friendlier name.
+#
+#     import "update"
+#     say rpms_update with (rpms_prefix) and "dist" and "rusk"
+
+import "text"
+import "fs"
+import "semver"
+import "format"
+import "state"
+import "install"
+
+# Every .tea in `cache`, as full paths.
+to rpms_cache_packages with cache as view of text:
+    let out be an empty list of text
+    if not (fs_is_directory with cache):
+        give back out
+    for each entry in (list directory cache):
+        if rpms_tea_is_file with entry:
+            add (cache + "/" + entry) to out
+    give back out
+
+# The highest-versioned package for `name` in `cache`, or "".
+to rpms_latest_in with cache as view of text and name as view of text:
+    let best be ""
+    let best_version be ""
+    for each file in (rpms_cache_packages with cache):
+        let split be rpms_tea_split with (rpms_tea_stem with file)
+        if (item 1 of split) is name:
+            let version be item 2 of split
+            if best is "" or (semver_compare with version and best_version) is more than 0:
+                set best to file
+                set best_version to version
+    give back best
+
+# `name installed -> available` lines for packages with a newer package in
+# the cache.
+to rpms_outdated with prefix as view of text and cache as view of text:
+    let out be an empty list of text
+    for each line in (rpms_state_read with prefix):
+        let name be rpms_state_name with line
+        let installed be rpms_state_version with line
+        let latest be rpms_latest_in with cache and name
+        if latest is not "":
+            let version be item 2 of (rpms_tea_split with (rpms_tea_stem with latest))
+            if (semver_compare with version and installed) is more than 0:
+                add (name + " " + installed + " -> " + version) to out
+    give back out
+
+# Reinstall every package that the cache has a newer version of. Gives back
+# how many were updated.
+to rpms_update with prefix as view of text and cache as view of text and checker as view of text:
+    let updated be 0
+    for each line in (rpms_state_read with prefix):
+        let name be rpms_state_name with line
+        let installed be rpms_state_version with line
+        let latest be rpms_latest_in with cache and name
+        if latest is not "":
+            let version be item 2 of (rpms_tea_split with (rpms_tea_stem with latest))
+            if (semver_compare with version and installed) is more than 0:
+                if rpms_install with latest and prefix and checker:
+                    set updated to updated + 1
+    give back updated
+
+# Another name for update.
+to rpms_upgrade with prefix as view of text and cache as view of text and checker as view of text:
+    give back rpms_update with prefix and cache and checker

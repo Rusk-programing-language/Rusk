@@ -1295,7 +1295,7 @@ modules (`math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`,
 `os`, `path`, `shutils`, `text`, `args`, `fmt`, `csv`, `ini`, `glob`, `html`,
 `base64`, `url`, `template`, `diff`, `bytes`, `buffer`, `maps`, `result`,
 `semver`, `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip`) and the
-`installwork/` and `npmwork/` installer frameworks. `rusklib/` adds system/IO
+`installwork/`, `npmwork/`, and `rpms/` package frameworks. `rusklib/` adds system/IO
 modules (`http`, `cache`, `database`, `fs_fast`, `platform`, `term`, `bench`,
 `clock`, `env`, `io`, `rsktrace`), file helpers, the `wheat/` terminal UI
 library, and one bundle. `fastlib/` adds libraries whose bottom layer is a
@@ -1915,7 +1915,7 @@ Implemented and checked:
 - A growable `mmap`-backed heap with a free list
 - Line REPL and native full-screen TUI
 - A Rusk-in-Rusk interpreter (`selfhost/interpreter.rk`)
-- Generic modules and the `installwork/` and `npmwork/` frameworks under
+- Generic modules and the `installwork/`, `npmwork/`, and `rpms/` frameworks under
   `ruskmods/`; system/IO helpers, file helpers, and the `wheat/` terminal UI in
   `rusklib/`
 - Native GUI primaries on Windows x86-64 and the `simple/` library in `fastlib/`

@@ -536,7 +536,7 @@ The checkout ships Rusk libraries under `ruskmods/`: focused generic modules
 `url`, `template`, `diff`, `bytes`, `buffer`, `maps`, `result`, `semver`,
 `manifest`, `lock`, `archive`, `fs`, `sha`, `gzip`)
 and the
-`installwork/` and `npmwork/` installer frameworks. The `rusklib/` folder adds
+`installwork/`, `npmwork/`, and `rpms/` package frameworks. The `rusklib/` folder adds
 system/IO helpers (`http`, `cache`, `database`, `fs_fast`, `platform`, `term`,
 `bench`, `clock`, `env`, `io`, `rsktrace`, `cffi`, `rskffi`), higher-level file
 helpers, the

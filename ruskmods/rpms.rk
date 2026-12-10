@@ -1,0 +1,2 @@
+# rpms.rk — compatibility shim for ruskmods/rpms/rpms.rk.
+import "rpms/rpms"

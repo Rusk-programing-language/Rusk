@@ -1,0 +1,83 @@
+# project.rk — read a Rusk project as a package.
+#
+# A package is a folder with a `Ruskfile` in it. The Ruskfile keys are the
+# ones `manifest` already understands, so a project does not learn a second
+# metadata language:
+#
+#     let package_name be "hello"
+#     let package_version be "1.0.0"
+#     let package_entry be "hello.rk"
+#     let package_description be "says hello"
+#     let package_license be "MIT"
+#     let package_requires be ["math >= 1.2.0"]
+#
+# Every function here reads that file and gives back plain text.
+
+import "text"
+import "path"
+import "fs"
+import "manifest"
+
+# The Ruskfile path for a project folder.
+to rpms_project_file with project as view of text:
+    give back project + "/Ruskfile"
+
+# The Ruskfile text, or "" when there is none.
+to rpms_project_body with project as view of text:
+    let file be rpms_project_file with project
+    if not (file exists file):
+        give back ""
+    give back read file file
+
+# The package fields.
+to rpms_project_name with project as view of text:
+    give back manifest_name with (rpms_project_body with project)
+
+to rpms_project_version with project as view of text:
+    give back manifest_version with (rpms_project_body with project)
+
+to rpms_project_entry with project as view of text:
+    give back manifest_entry with (rpms_project_body with project)
+
+to rpms_project_description with project as view of text:
+    give back manifest_description with (rpms_project_body with project)
+
+to rpms_project_license with project as view of text:
+    give back manifest_license with (rpms_project_body with project)
+
+to rpms_project_requires with project as view of text:
+    give back manifest_requires with (rpms_project_body with project)
+
+# True when the project has the name and version a package needs.
+to rpms_project_ready with project as view of text:
+    give back (rpms_project_name with project) is not "" and (rpms_project_version with project) is not ""
+
+# Every .rk file below `dir`, as full paths, in the order the folder lists
+# them.
+to rpms_sources with dir as view of text:
+    let out be an empty list of text
+    if not (fs_is_directory with dir):
+        give back out
+    for each entry in (list directory dir):
+        let full be path_join with (copy of dir) and entry
+        if fs_is_directory with full:
+            for each inner in (rpms_sources with full):
+                add inner to out
+        otherwise:
+            if text_ends_with with full and ".rk":
+                add full to out
+    give back out
+
+# `full` without the `base/` prefix, or `full` unchanged.
+to rpms_relative with base as view of text and full as view of text:
+    let prefix be base + "/"
+    if text_starts_with with full and prefix:
+        give back part ((length of prefix) + 1) to (length of full) of full
+    give back copy of full
+
+# The folder temporary work goes in.
+to rpms_temp_dir:
+    let from_env be environment "TMPDIR"
+    if from_env is not "":
+        give back from_env
+    give back "/tmp"

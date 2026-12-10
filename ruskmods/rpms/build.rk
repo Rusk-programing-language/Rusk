@@ -1,0 +1,72 @@
+# build.rk — turn a project into a .tea package.
+#
+# The package is written only when every source passes the checker. A failed
+# check leaves no output file, so an existing package is never half-replaced.
+#
+#     import "build"
+#     say rpms_build with "." and "dist" and "rusk"
+#
+# `checker` is the command used to check each source (usually `rusk`), which
+# also makes the build testable without a compiler on PATH.
+
+import "text"
+import "path"
+import "fs"
+import "sha"
+import "format"
+import "project"
+
+# Check every source in the project. False stops at the first error.
+to rpms_check with project as view of text and checker as view of text:
+    for each source in (rpms_sources with project):
+        let command be (copy of checker) + " check " + (text_quote with source)
+        if (run command command) is not 0:
+            give back false
+    give back true
+
+# Build `project` into a package at `output` (a file or an existing folder).
+# Gives back the package path, or "" when the project is not ready or a check
+# failed.
+to rpms_build with project as view of text and output as view of text and checker as view of text:
+    if not (rpms_project_ready with project):
+        give back ""
+    if not (rpms_check with project and checker):
+        give back ""
+    let name be rpms_project_name with project
+    let version be rpms_project_version with project
+    let root_name be rpms_tea_root with name and version
+    let dest be copy of output
+    if fs_is_directory with dest:
+        set dest to dest + "/" + (rpms_tea_name with name and version)
+    # The staging folder is named after the package, so the archive's top
+    # folder is exactly NAME-VERSION.
+    let work_parent be (rpms_temp_dir) + "/rpms-build"
+    let work be work_parent + "/" + root_name
+    run command ("rm -rf " + (text_quote with work_parent))
+    run command ("mkdir -p " + (text_quote with (work + "/payload")))
+
+    let record be ""
+    for each source in (rpms_sources with project):
+        let relative be rpms_relative with project and source
+        let target be work + "/payload/" + relative
+        let parent be path_dir with (copy of target)
+        run command ("mkdir -p " + (text_quote with parent))
+        write (read file source) to file target
+        let digest be sha_file with "256" and target
+        set record to record + (rpms_record_line with digest and ("payload/" + relative)) + "\n"
+
+    write (rpms_project_body with project) to file (work + "/Ruskfile")
+    let manifest_digest be sha_file with "256" and (work + "/Ruskfile")
+    set record to record + (rpms_record_line with manifest_digest and "Ruskfile") + "\n"
+    write record to file (work + "/RECORD")
+
+    let out_parent be path_dir with (copy of dest)
+    if out_parent is not "." and out_parent is not "":
+        run command ("mkdir -p " + (text_quote with out_parent))
+    if (run command (rpms_tea_pack_command with work and dest)) is not 0:
+        give back ""
+    give back dest
+
+# The same build with `rusk` as the checker.
+to rpms_build_default with project as view of text and output as view of text:
+    give back rpms_build with project and output and "rusk"

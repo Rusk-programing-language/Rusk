@@ -1,0 +1,113 @@
+# format.rk — the .tea package format.
+#
+# A `.tea` is a gzipped tar with one top folder, `NAME-VERSION/`, holding:
+#
+#     Ruskfile    the package manifest, using the same keys as any project
+#     RECORD      one `sha256  path` line per file
+#     payload/    the source tree, paths relative to the project
+#
+# It is deliberately the Ruskfile format rather than a new one: whatever a
+# project already says about itself is what the package says. The archive is
+# ordinary tar + gzip, so any POSIX tool can inspect one.
+#
+#     import "format"
+#     let name be rpms_tea_name with "hello" and "1.0.0"
+#     # hello-1.0.0.tea
+
+import "text"
+import "path"
+import "archive"
+import "sha"
+
+# The package extension, including the dot.
+to rpms_tea_extension:
+    give back ".tea"
+
+# `NAME-VERSION.tea`.
+to rpms_tea_name with name as view of text and version as view of text:
+    give back name + "-" + version + ".tea"
+
+# The top folder inside the archive.
+to rpms_tea_root with name as view of text and version as view of text:
+    give back name + "-" + version
+
+# Paths inside a package root.
+to rpms_tea_manifest with root as view of text:
+    give back root + "/Ruskfile"
+
+to rpms_tea_record with root as view of text:
+    give back root + "/RECORD"
+
+to rpms_tea_payload with root as view of text:
+    give back root + "/payload"
+
+# One RECORD line.
+to rpms_record_line with digest as view of text and path as view of text:
+    give back digest + "  " + path
+
+# The paths in a RECORD body, in order.
+to rpms_record_paths with body as view of text:
+    let out be an empty list of text
+    for each line in (text_lines with body):
+        let t be text_trim with line
+        if t is not "":
+            let cut be text_index_of with t and "  "
+            if cut is more than 1:
+                add (part (cut + 2) to (length of t) of t) to out
+    give back out
+
+# The digest recorded for `path`, or "".
+to rpms_record_digest with body as view of text and path as view of text:
+    for each line in (text_lines with body):
+        let t be text_trim with line
+        let cut be text_index_of with t and "  "
+        if cut is more than 1:
+            if (part (cut + 2) to (length of t) of t) is path:
+                give back part 1 to (cut - 1) of t
+    give back ""
+
+# Verify every recorded file under `root`. Gives back the first bad path, or
+# "" when every hash matches.
+to rpms_verify with root as view of text and body as view of text:
+    for each path in (rpms_record_paths with body):
+        let full be root + "/" + path
+        if not (file exists full):
+            give back path
+        if (sha_file with "256" and full) is not (rpms_record_digest with body and path):
+            give back path
+    give back ""
+
+# The shell command that packs `root` into `output`.
+to rpms_tea_pack_command with root as view of text and output as view of text:
+    give back archive_tar_create_command with root and output
+
+# The shell command that unpacks `tea` into `destination`.
+to rpms_tea_unpack_command with tea as view of text and destination as view of text:
+    give back archive_tar_extract_command with tea and destination
+
+# True when a name ends in .tea.
+to rpms_tea_is_file with name as view of text:
+    give back text_ends_with with name and ".tea"
+
+# A file name without its directory or .tea extension, or "" when it is not a
+# package file.
+to rpms_tea_stem with file as view of text:
+    let base be path_base with (copy of file)
+    if not (rpms_tea_is_file with base):
+        give back ""
+    give back part 1 to ((length of base) - 4) of base
+
+# Split `NAME-VERSION` at the last dash that starts a version-looking part.
+# Gives back `[name, version]`, or `["", ""]` when there is no dash.
+to rpms_tea_split with stem as view of text:
+    let cut be 0
+    let i be 1
+    while i is less than length of stem:
+        if (letter i of stem) is "-":
+            let next be letter (i + 1) of stem
+            if next is at least "0" and next is at most "9":
+                set cut to i
+        set i to i + 1
+    if cut is 0:
+        give back ["", ""]
+    give back [part 1 to (cut - 1) of stem, part (cut + 1) to (length of stem) of stem]

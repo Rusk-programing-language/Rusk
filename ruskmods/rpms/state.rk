@@ -1,0 +1,113 @@
+# state.rk — what is installed, and where.
+#
+# A prefix looks like this:
+#
+#     PREFIX/
+#       installed.rk         one `name version` line per package
+#       packages/
+#         hello/1.0.0/       the unpacked package (Ruskfile, RECORD, payload)
+#       bin/
+#         hello              a launcher built from the package entry
+#
+# The default prefix is `RPMS_PREFIX`, or `$HOME/.rpms`. `installed.rk` is
+# plain text so other tools can read it, and each package keeps the RECORD it
+# was installed with, which is the receipt uninstall and verify use.
+
+import "text"
+import "path"
+
+# The install prefix.
+to rpms_prefix:
+    let from_env be environment "RPMS_PREFIX"
+    if from_env is not "":
+        give back from_env
+    let home be environment "HOME"
+    if home is "":
+        give back ".rpms"
+    give back home + "/.rpms"
+
+# The record file for a prefix.
+to rpms_state_path with prefix as view of text:
+    give back prefix + "/installed.rk"
+
+# The folder of unpacked packages.
+to rpms_packages_dir with prefix as view of text:
+    give back prefix + "/packages"
+
+# The folder of launchers.
+to rpms_bin_dir with prefix as view of text:
+    give back prefix + "/bin"
+
+# Where one package version lives.
+to rpms_package_dir with prefix as view of text and name as view of text and version as view of text:
+    give back (rpms_packages_dir with prefix) + "/" + name + "/" + version
+
+# The launcher for a package.
+to rpms_launcher with prefix as view of text and name as view of text:
+    give back (rpms_bin_dir with prefix) + "/" + name
+
+# The installed records, one `name version` text per line.
+to rpms_state_read with prefix as view of text:
+    let out be an empty list of text
+    let path be rpms_state_path with prefix
+    if not (file exists path):
+        give back out
+    let body be read file path
+    for each line in (text_lines with body):
+        let t be text_trim with line
+        if t is not "" and not (text_starts_with with t and "#"):
+            add t to out
+    give back out
+
+# Replace the installed records.
+to rpms_state_write with prefix as view of text and entries as view of a list of text:
+    let path be rpms_state_path with prefix
+    let body be ""
+    for each line in entries:
+        set body to body + line + "\n"
+    write body to file path
+    give back path
+
+# The name in `name version`.
+to rpms_state_name with line as view of text:
+    let cut be text_index_of with line and " "
+    if cut is 0:
+        give back copy of line
+    give back part 1 to (cut - 1) of line
+
+# The version in `name version`, or "".
+to rpms_state_version with line as view of text:
+    let cut be text_index_of with line and " "
+    if cut is 0:
+        give back ""
+    give back part (cut + 1) to (length of line) of line
+
+# The installed version of `name`, or "".
+to rpms_state_find with prefix as view of text and name as view of text:
+    for each line in (rpms_state_read with prefix):
+        if (rpms_state_name with line) is name:
+            give back rpms_state_version with line
+    give back ""
+
+# True when `name` is installed at any version.
+to rpms_state_has with prefix as view of text and name as view of text:
+    give back (rpms_state_find with prefix and name) is not ""
+
+# The records with any entry for `name` removed and the new one added.
+to rpms_state_install with prefix as view of text and name as view of text and version as view of text:
+    let out be an empty list of text
+    for each line in (rpms_state_read with prefix):
+        if (rpms_state_name with line) is not name:
+            add line to out
+    add (name + " " + version) to out
+    rpms_state_write with prefix and out
+    give back out
+
+# The records with `name` removed.
+to rpms_state_remove with prefix as view of text and name as view of text:
+    let out be an empty list of text
+    for each line in (rpms_state_read with prefix):
+        if (rpms_state_name with line) is not name:
+            add line to out
+    rpms_state_write with prefix and out
+    give back out

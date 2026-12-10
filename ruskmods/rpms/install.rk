@@ -1,0 +1,104 @@
+# install.rk — put a .tea into a prefix, and take it out again.
+#
+# An install unpacks into a temporary folder, verifies the RECORD hashes,
+# copies the package tree into the prefix, builds the launcher from the entry
+# in the Ruskfile, and only then records it in `installed.rk`. A failure before
+# that last step leaves the prefix's record untouched.
+#
+#     import "install"
+#     say rpms_install with "hello-1.0.0.tea" and (rpms_prefix) and "rusk"
+
+import "text"
+import "path"
+import "fs"
+import "manifest"
+import "format"
+import "project"
+import "state"
+
+# Unpack `tea` into a work folder and give back the package root, or "".
+to rpms_unpack with tea as view of text:
+    if not (file exists tea):
+        give back ""
+    let work be (rpms_temp_dir) + "/rpms-unpack"
+    run command ("rm -rf " + (text_quote with work))
+    run command ("mkdir -p " + (text_quote with work))
+    if (run command (rpms_tea_unpack_command with tea and work)) is not 0:
+        give back ""
+    let entries be list directory work
+    if length of entries is 0:
+        give back ""
+    give back work + "/" + (item 1 of entries)
+
+# Install a package. Gives back true when it landed and was recorded.
+to rpms_install with tea as view of text and prefix as view of text and checker as view of text:
+    let root be rpms_unpack with tea
+    if root is "":
+        give back false
+    let manifest_path be root + "/Ruskfile"
+    if not (file exists manifest_path):
+        give back false
+    let body be read file manifest_path
+    let name be manifest_name with body
+    let version be manifest_version with body
+    if name is "" or version is "":
+        give back false
+    let record_path be root + "/RECORD"
+    if file exists record_path:
+        if (rpms_verify with root and (read file record_path)) is not "":
+            give back false
+
+    let target be rpms_package_dir with prefix and name and version
+    let parent be (rpms_packages_dir with prefix) + "/" + name
+    run command ("mkdir -p " + (text_quote with parent))
+    run command ("rm -rf " + (text_quote with target))
+    if (run command ("cp -R " + (text_quote with root) + " " + (text_quote with target))) is not 0:
+        give back false
+
+    let entry be manifest_entry with body
+    if entry is not "":
+        let source be target + "/payload/" + entry
+        if file exists source:
+            run command ("mkdir -p " + (text_quote with (rpms_bin_dir with prefix)))
+            let launcher be rpms_launcher with prefix and name
+            run command ((copy of checker) + " build " + (text_quote with source) + " -o " + (text_quote with launcher))
+
+    rpms_state_install with prefix and name and version
+    give back true
+
+# Remove a package, its launcher, and its record. False when it was not there.
+to rpms_uninstall with name as view of text and prefix as view of text:
+    let version be rpms_state_find with prefix and name
+    if version is "":
+        give back false
+    let target be rpms_package_dir with prefix and name and version
+    run command ("rm -rf " + (text_quote with target))
+    run command ("rm -f " + (text_quote with (rpms_launcher with prefix and name)))
+    rpms_state_remove with prefix and name
+    give back true
+
+# Re-hash an installed package. Gives back "" when it is intact, otherwise a
+# short sentence naming the first problem.
+to rpms_verify_installed with name as view of text and prefix as view of text:
+    let version be rpms_state_find with prefix and name
+    if version is "":
+        give back "not installed"
+    let target be rpms_package_dir with prefix and name and version
+    let record_path be target + "/RECORD"
+    if not (file exists record_path):
+        give back "missing receipt"
+    let bad be rpms_verify with target and (read file record_path)
+    if bad is "":
+        give back ""
+    give back "changed: " + bad
+
+# The installed records, ready to print.
+to rpms_list with prefix as view of text:
+    give back rpms_state_read with prefix
+
+# `name version directory` for one package, or "" when it is not installed.
+to rpms_info with prefix as view of text and name as view of text:
+    let version be rpms_state_find with prefix and name
+    if version is "":
+        give back ""
+    give back name + " " + version + " " + (rpms_package_dir with prefix and name and version)

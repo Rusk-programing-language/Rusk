@@ -1,0 +1,46 @@
+# progress.rk — the little progress readouts rpms prints.
+#
+# Everything is plain text, so the same helpers work on a terminal, in a log
+# file, or in a test that compares exact output.
+
+import "text"
+
+# Clamp `n` into `low..high`.
+to rpms_progress_clamp with n as number and low as number and high as number:
+    if n is less than low:
+        give back low
+    if n is more than high:
+        give back high
+    give back n
+
+# `done` as a whole percentage of `total`.
+to rpms_progress_percent with done as number and total as number:
+    if total is at most 0:
+        give back 0
+    let value be rpms_progress_clamp with done and 0 and total
+    give back (value * 100 + total / 2) / total
+
+# A two-glyph bar of `width` cells.
+to rpms_progress_bar with done as number and total as number and width as number:
+    let cells be width
+    if cells is less than 0:
+        set cells to 0
+    let full be 0
+    if total is more than 0:
+        set full to (rpms_progress_clamp with done and 0 and total) * cells / total
+    give back (text_repeat with "█" and full) + (text_repeat with "░" and (cells - full))
+
+# `label [████░░░░] 40%`
+to rpms_progress_line with label as view of text and done as number and total as number and width as number:
+    give back label + " [" + (rpms_progress_bar with done and total and width) + "] " + (text_from_number with (rpms_progress_percent with done and total)) + "%"
+
+# A numbered step line: `[2/5] copying files`.
+to rpms_progress_step with index as number and total as number and label as view of text:
+    give back "[" + (text_from_number with index) + "/" + (text_from_number with total) + "] " + label
+
+# A carriage return and blank spaces, to erase the current line.
+to rpms_progress_clear with width as number:
+    let cells be width
+    if cells is less than 0:
+        set cells to 0
+    give back "\r" + (text_repeat with " " and cells) + "\r"

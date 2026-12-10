@@ -1,0 +1,263 @@
+# cli.rk — the rpms command line.
+#
+#     rpms build [DIR] [--output PATH] [--checker CMD]
+#     rpms install TEA [--prefix DIR] [--checker CMD]
+#     rpms uninstall NAME [--prefix DIR]
+#     rpms update [--prefix DIR] [--cache DIR] [--checker CMD]
+#     rpms upgrade [NAME] [--prefix DIR] [--cache DIR] [--version V] [--bin-dir DIR]
+#     rpms list [--prefix DIR]
+#     rpms info NAME [--prefix DIR]
+#     rpms verify NAME [--prefix DIR]
+#     rpms index [--index DIR]
+#     rpms search WORD [--index DIR]
+#     rpms outdated [--index DIR]
+#     rpms rpi-install NAME [--index DIR] [--prefix DIR] [--checker CMD]
+#
+# Call it from a Ruskfile so a project gets the commands for free:
+#
+#     import "rpms"
+#     to tea:
+#         stop with (rpms_main with ["build", "."])
+#
+# Every command prints plain lines and gives back an exit status.
+
+import "text"
+import "progress"
+import "state"
+import "build"
+import "install"
+import "update"
+import "self"
+import "rpi"
+
+# The help text.
+to rpms_usage:
+    give back "rpms - the Rusk package manager\n\nUsage:\n  rpms build [DIR] [--output PATH] [--checker CMD]\n  rpms install TEA [--prefix DIR] [--checker CMD]\n  rpms uninstall NAME [--prefix DIR]\n  rpms update [--prefix DIR] [--cache DIR] [--checker CMD]\n  rpms upgrade [NAME] [--prefix DIR] [--cache DIR] [--version V] [--bin-dir DIR]\n  rpms list [--prefix DIR]\n  rpms info NAME [--prefix DIR]\n  rpms verify NAME [--prefix DIR]\n  rpms index [--index DIR]\n  rpms search WORD [--index DIR]\n  rpms outdated [--index DIR]\n  rpms rpi-install NAME [--index DIR] [--prefix DIR] [--checker CMD]"
+
+# The word at 1-based `index`, or "".
+to rpms_at with args as view of a list of text and index as number:
+    if index is at most length of args:
+        give back item index of args
+    give back ""
+
+# The value after `--flag`, or "".
+to rpms_value with args as view of a list of text and flag as view of text:
+    let i be 1
+    while i is less than length of args:
+        if (item i of args) is flag:
+            give back item (i + 1) of args
+        set i to i + 1
+    give back ""
+
+# The first word after the command that is not a flag or a flag value.
+to rpms_positional with args as view of a list of text:
+    let i be 2
+    while i is at most length of args:
+        let word be item i of args
+        if not (text_starts_with with word and "--"):
+            give back word
+        set i to i + 2
+    give back ""
+
+# The prefix from `--prefix`, or the default.
+to rpms_cli_prefix with args as view of a list of text:
+    let value be rpms_value with args and "--prefix"
+    if value is not "":
+        give back value
+    give back rpms_prefix
+
+# The checker from `--checker`, or rusk.
+to rpms_cli_checker with args as view of a list of text:
+    let value be rpms_value with args and "--checker"
+    if value is not "":
+        give back value
+    give back "rusk"
+
+# The index from `--index`, or the default.
+to rpms_cli_index_dir with args as view of a list of text:
+    let value be rpms_value with args and "--index"
+    if value is not "":
+        give back value
+    give back rpi_default_dir
+
+# The cache from `--cache`, or the prefix's cache folder.
+to rpms_cli_cache with args as view of a list of text and prefix as view of text:
+    let value be rpms_value with args and "--cache"
+    if value is not "":
+        give back value
+    give back prefix + "/cache"
+
+# rpms build
+to rpms_cli_build with args as view of a list of text:
+    let dir be rpms_positional with args
+    if dir is "":
+        set dir to "."
+    let output be rpms_value with args and "--output"
+    if output is "":
+        set output to "dist"
+    say (rpms_progress_step with 1 and 2 and "checking " + dir)
+    let built be rpms_build with dir and output and (rpms_cli_checker with args)
+    if built is "":
+        say "not built: the project is incomplete or a source did not check"
+        give back 1
+    say (rpms_progress_step with 2 and 2 and "packed")
+    say built
+    give back 0
+
+# rpms install
+to rpms_cli_install with args as view of a list of text:
+    let tea be rpms_positional with args
+    if tea is "":
+        say "rpms install needs a .tea file"
+        give back 1
+    let prefix be rpms_cli_prefix with args
+    say (rpms_progress_step with 1 and 2 and "unpacking " + tea)
+    if not (rpms_install with tea and prefix and (rpms_cli_checker with args)):
+        say "not installed"
+        give back 1
+    say (rpms_progress_step with 2 and 2 and "installed into " + prefix)
+    give back 0
+
+# rpms uninstall
+to rpms_cli_uninstall with args as view of a list of text:
+    let name be rpms_positional with args
+    if name is "":
+        say "rpms uninstall needs a package name"
+        give back 1
+    if rpms_uninstall with name and (rpms_cli_prefix with args):
+        say "removed " + name
+        give back 0
+    say name + " is not installed"
+    give back 1
+
+# rpms update, and rpms upgrade for packages
+to rpms_cli_update with args as view of a list of text:
+    let prefix be rpms_cli_prefix with args
+    let cache be rpms_cli_cache with args and prefix
+    say (rpms_progress_step with 1 and 2 and "checking " + prefix)
+    let updated be rpms_update with prefix and cache and (rpms_cli_checker with args)
+    say (rpms_progress_step with 2 and 2 and "updated " + (text_from_number with updated))
+    give back 0
+
+# rpms upgrade rusk
+to rpms_cli_upgrade_rusk with args as view of a list of text:
+    let version be rpms_value with args and "--version"
+    if version is "":
+        say "rpms upgrade rusk needs --version VERSION"
+        give back 1
+    let bin_dir be rpms_value with args and "--bin-dir"
+    if bin_dir is "":
+        set bin_dir to (environment "HOME") + "/.local/bin"
+    let problem be rpms_upgrade_rusk_error
+    if problem is not "":
+        say problem
+        give back 1
+    say "upgrading rusk to " + version + " in " + bin_dir
+    if rpms_upgrade_rusk with version and bin_dir:
+        say "upgraded"
+        give back 0
+    say "the upgrade command failed"
+    give back 1
+
+# rpms list
+to rpms_cli_list with args as view of a list of text:
+    for each line in (rpms_list with (rpms_cli_prefix with args)):
+        say line
+    give back 0
+
+# rpms info
+to rpms_cli_info with args as view of a list of text:
+    let name be rpms_positional with args
+    let info be rpms_info with (rpms_cli_prefix with args) and name
+    if info is "":
+        say name + " is not installed"
+        give back 1
+    say info
+    give back 0
+
+# rpms verify
+to rpms_cli_verify with args as view of a list of text:
+    let name be rpms_positional with args
+    let problem be rpms_verify_installed with name and (rpms_cli_prefix with args)
+    if problem is "":
+        say name + " is intact"
+        give back 0
+    say name + ": " + problem
+    give back 1
+
+# rpms index
+to rpms_cli_index with args as view of a list of text:
+    let dir be rpms_cli_index_dir with args
+    say "index: " + dir
+    let ready be rpi_ensure with dir
+    if ready and (rpi_check with dir):
+        say "index is up to date"
+        give back 0
+    say "index is not ready"
+    give back 1
+
+# rpms search
+to rpms_cli_search with args as view of a list of text:
+    let word be rpms_positional with args
+    let dir be rpms_cli_index_dir with args
+    let prefix be rpms_cli_prefix with args
+    for each name in (rpi_search with dir and word):
+        say name + " " + (rpi_status_in with dir and prefix and name)
+    give back 0
+
+# rpms outdated
+to rpms_cli_outdated with args as view of a list of text:
+    let dir be rpms_cli_index_dir with args
+    for each line in (rpi_outdated_in with dir and (rpms_cli_prefix with args)):
+        say line
+    give back 0
+
+# rpms rpi-install
+to rpms_cli_rpi_install with args as view of a list of text:
+    let name be rpms_positional with args
+    if name is "":
+        say "rpms rpi-install needs a package name"
+        give back 1
+    let dir be rpms_cli_index_dir with args
+    say (rpms_progress_step with 1 and 2 and "installing " + name)
+    if rpi_install_in with dir and (rpms_cli_prefix with args) and name and (rpms_cli_checker with args):
+        say (rpms_progress_step with 2 and 2 and "installed " + name)
+        give back 0
+    say "not installed"
+    give back 1
+
+# Run one command. Gives back an exit status.
+to rpms_main with args as view of a list of text:
+    if length of args is 0:
+        say rpms_usage
+        give back 0
+    let command be item 1 of args
+    if command is "build":
+        give back rpms_cli_build with args
+    if command is "install":
+        give back rpms_cli_install with args
+    if command is "uninstall":
+        give back rpms_cli_uninstall with args
+    if command is "update":
+        give back rpms_cli_update with args
+    if command is "upgrade":
+        if (rpms_positional with args) is "rusk":
+            give back rpms_cli_upgrade_rusk with args
+        give back rpms_cli_update with args
+    if command is "list":
+        give back rpms_cli_list with args
+    if command is "info":
+        give back rpms_cli_info with args
+    if command is "verify":
+        give back rpms_cli_verify with args
+    if command is "index":
+        give back rpms_cli_index with args
+    if command is "search":
+        give back rpms_cli_search with args
+    if command is "outdated":
+        give back rpms_cli_outdated with args
+    if command is "rpi-install":
+        give back rpms_cli_rpi_install with args
+    say "I don't know the rpms command '" + command + "'"
+    say rpms_usage
+    give back 1

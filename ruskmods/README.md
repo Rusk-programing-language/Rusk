@@ -91,6 +91,7 @@ frameworks keep their own folder with internal modules.
 | `sha/sha.rk` | `sha_` | SHA-1/256/512 digests through POSIX `sha*sum` tools |
 | `gzip/gzip.rk` | `gzip_` | gzip/tar helpers through POSIX `gzip` and `tar` |
 | `installwork/*.rk` | `installwork_` | registry, requirements, resolver, state, installer, CLI, `Ruskfile` support |
+| `rpms/*.rk` | `rpms_` | `.tea` packages, build/install/update, self-upgrade, package index, CLI |
 | `npmwork/*.rk` | `npmwork_` | npm registry URLs, resolver, installer, lock, global prefix, project, CLI |
 
 The shared `text_*` helpers live in `ruskmods/text/text.rk`. `wheat` imports

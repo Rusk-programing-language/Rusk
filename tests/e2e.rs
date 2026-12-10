@@ -2157,6 +2157,59 @@ fn build_test_shared_object(aarch64: bool) -> Vec<u8> {
 }
 
 #[test]
+fn rpms_builds_installs_indexes_and_removes_a_package() {
+    let root = std::env::temp_dir().join(format!("rusk-rpms-{}", std::process::id()));
+    let project = root.join("project");
+    let cache = root.join("cache");
+    let prefix = root.join("prefix");
+    let index = root.join("index");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::create_dir_all(index.join("packages").join("hello")).unwrap();
+    std::fs::write(
+        project.join("Ruskfile"),
+        "let package_name be \"hello\"\nlet package_version be \"1.0.0\"\nlet package_entry be \"hello.rk\"\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("hello.rk"), "say \"hello from the package\"\n").unwrap();
+    std::fs::write(index.join("packages").join("hello").join("1.2.0.tea"), "").unwrap();
+
+    let src = format!(
+        concat!(
+            "import \"rpms\"\n",
+            "let tool be \"{}\"\n",
+            "let project be \"{}\"\n",
+            "let cache be \"{}\"\n",
+            "let prefix be \"{}\"\n",
+            "let index be \"{}\"\n",
+            "let built be rpms_build with project and (cache + \"/hello-1.0.0.tea\") and tool\n",
+            "say built is not \"\"\n",
+            "say rpms_install with built and prefix and tool\n",
+            "say rpms_list with prefix\n",
+            "say rpi_status_in with index and prefix and \"hello\"\n",
+            "say rpi_outdated_in with index and prefix\n",
+            "say rpms_verify_installed with \"hello\" and prefix\n",
+            "say rpms_uninstall with \"hello\" and prefix\n",
+            "say rpms_list with prefix\n",
+        ),
+        env!("CARGO_BIN_EXE_rusk"),
+        project.display(),
+        cache.display(),
+        prefix.display(),
+        index.display(),
+    );
+    let (stdout, stderr, code) = run_full("rpms", &src);
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("true\n"), "{stdout}");
+    assert!(stdout.contains("[hello 1.0.0]\n"), "{stdout}");
+    assert!(stdout.contains("update available 1.2.0\n"), "{stdout}");
+    assert!(stdout.contains("[hello 1.0.0 -> 1.2.0]\n"), "{stdout}");
+    assert!(stdout.ends_with("true\n[]\n"), "{stdout}");
+}
+
+#[test]
 fn waiting_on_several_descriptors_and_the_event_loop() {
     let src = concat!(
         "import \"event\"\n",
