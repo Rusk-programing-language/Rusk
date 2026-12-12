@@ -825,6 +825,7 @@ fn every_new_module_file_checks() {
         "ruskmods/rpms/self.rk",
         "ruskmods/rpms/rpi.rk",
         "ruskmods/rpms/cli.rk",
+        "ruskmods/rpms/main.rk",
         "rusklib/io/io.rk",
         "rusklib/io.rk",
         "rusklib/rsktrace/rsktrace.rk",

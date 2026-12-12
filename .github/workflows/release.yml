@@ -76,6 +76,16 @@ jobs:
             cargo build --release --locked --target ${{ matrix.target }}
           fi
 
+      - name: Build the rpms command
+        run: |
+          cargo build --release --locked
+          case "${{ matrix.target }}" in
+            aarch64*) arch=aarch64 ;;
+            *) arch=x86_64 ;;
+          esac
+          mkdir -p dist-extra
+          ./target/release/rusk build ruskmods/rpms/main.rk -o dist-extra/rpms --target "$arch"
+
       - name: Package
         id: package
         run: |
@@ -89,6 +99,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/rusk" "dist/${name}/rusk"
           cp "target/${{ matrix.target }}/release/rt" "dist/${name}/rt"
           cp "target/${{ matrix.target }}/release/rusktime" "dist/${name}/rusktime"
+          cp dist-extra/rpms "dist/${name}/rpms"
           cp toastset "dist/${name}/toastset"
           cp toastset.ps1 "dist/${name}/toastset.ps1"
           cp -R ruskmods "dist/${name}/ruskmods"

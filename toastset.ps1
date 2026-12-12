@@ -165,7 +165,7 @@ function Remove-StartupShortcut {
 if ($Uninstall) {
     Remove-StartupShortcut
     if (Test-Path -LiteralPath $Exe) { Remove-Item -LiteralPath $Exe -Force }
-    foreach ($runtime in 'rt.exe', 'rusktime.exe') {
+    foreach ($runtime in 'rt.exe', 'rusktime.exe', 'rpms.exe') {
         $runtimePath = Join-Path $BinDir $runtime
         if (Test-Path -LiteralPath $runtimePath) { Remove-Item -LiteralPath $runtimePath -Force }
     }

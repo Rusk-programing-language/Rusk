@@ -252,8 +252,9 @@ Pass `--no-modify-path` (or `TOASTSET_NO_MODIFY_PATH=1`) to leave `PATH` alone,
 `TOASTSET_POSIX_FORCE=1` only if you deliberately want the older POSIX-shell
 install path from Git Bash.
 
-Each release archive includes the `rusk`, `rt`, and `rusktime` binaries, the
-installer scripts, and the full [`ruskmods/`](ruskmods/),
+Each release archive includes the `rusk`, `rt`, and `rusktime` binaries (and
+the `rpms` package manager on Linux), the installer scripts, and the full
+[`ruskmods/`](ruskmods/),
 [`rusklib/`](rusklib/), and [`fastlib/`](fastlib/) source trees, so the bundled
 libraries are there whether you download an archive or browse GitHub `main`.
 `toastset` puts the runtime beside the compiler in the same bin directory. The

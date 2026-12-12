@@ -1,0 +1,12 @@
+# main.rk — the rpms command.
+#
+# This is the three-line program behind the `rpms` executable in a Rusk
+# release. Everything it does lives in the library beside it.
+#
+#     rpms build . --output dist
+#     rpms install dist/hello-1.0.0.tea
+#     rpms index
+#
+import "rpms"
+
+stop with (rpms_main with (all arguments))
