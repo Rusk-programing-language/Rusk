@@ -454,7 +454,9 @@ impl Session {
                             .sigs
                             .get(&kind)
                             .and_then(|sig| sig.kind.as_ref())
-                            .and_then(|fields| fields.iter().position(|field| &field.name == name));
+                            .and_then(|info| {
+                                info.fields.iter().position(|field| &field.name == name)
+                            });
                         match index {
                             Some(index) => {
                                 fields.borrow_mut()[index] = value;
@@ -911,9 +913,10 @@ impl Session {
             }
             Expr::Call(name, args) => {
                 // A kind's constructor has the same shape as a call.
-                if let Some(fields) = self.sigs.get(name).and_then(|sig| sig.kind.clone()) {
-                    let names: Vec<String> = fields.iter().map(|field| field.name.clone()).collect();
-                    let mut values = Vec::with_capacity(fields.len());
+                if let Some(info) = self.sigs.get(name).and_then(|sig| sig.kind.clone()) {
+                    let names: Vec<String> =
+                        info.fields.iter().map(|field| field.name.clone()).collect();
+                    let mut values = Vec::with_capacity(info.fields.len());
                     for arg in args {
                         values.push(self.eval(arg, env)?);
                     }
@@ -1110,7 +1113,7 @@ impl Session {
                             .sigs
                             .get(&kind)
                             .and_then(|sig| sig.kind.as_ref())
-                            .and_then(|fields| fields.iter().position(|field| &field.name == name));
+                            .and_then(|info| info.fields.iter().position(|field| &field.name == name));
                         match index {
                             Some(index) => Ok(fields.borrow()[index].clone()),
                             None => Err(format!(

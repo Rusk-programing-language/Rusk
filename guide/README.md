@@ -811,6 +811,25 @@ say shift with p and 10     # Point(x: 17, y: 4)
 `kind` declarations live at the top level. A record is one value: it moves like
 text or a list, and `copy of` makes an independent copy.
 
+A kind can take type parameters when the same shape should hold different
+things. Write them after `of`:
+
+```rusk
+kind Pair of A and B:
+    first as A
+    second as B
+
+let p be Pair with 3 and "x"   # a Pair of number and text
+say field first of p          # 3
+say field second of p         # x
+say p                         # Pair(first: 3, second: x)
+```
+
+The constructor works out `A` and `B` from the arguments. A function can ask
+for one exact form: `to swap with p as a record Pair of text, number:`. Type
+parameters only work in kind declarations for now, and a list cannot hold a
+generic record yet.
+
 ## 6. Lists, growth, and removal
 
 A list is homogeneous: all its items have the same kind. That kind can itself

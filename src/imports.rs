@@ -617,8 +617,14 @@ impl Rewriter<'_> {
                     line,
                 }
             }
-            Stmt::KindDef { name, fields, line } => Stmt::KindDef {
+            Stmt::KindDef {
+                name,
+                params,
+                fields,
+                line,
+            } => Stmt::KindDef {
                 name: self.definition(&name),
+                params,
                 fields,
                 line,
             },

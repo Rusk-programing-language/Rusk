@@ -867,6 +867,12 @@ Rules:
 - `say` prints `Kind(field: value, ...)`. Records cannot be compared, and a
   list cannot hold them yet.
 - `set field` needs an owned record, like `set item` needs an owned list.
+- A kind may declare type parameters: `kind Pair of A and B:` with fields such
+  as `first as A`. The constructor works them out from the argument kinds, and
+  a contradiction is an error. A type with arguments is written
+  `as a record Pair of text, number`.
+- Type parameters only work in kind declarations for now. Function parameters
+  must name concrete kinds, and a list cannot hold a record.
 
 ## 11. Imports
 

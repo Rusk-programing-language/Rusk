@@ -2157,6 +2157,50 @@ fn build_test_shared_object(aarch64: bool) -> Vec<u8> {
 }
 
 #[test]
+fn kinds_take_type_parameters() {
+    let src = concat!(
+        "kind Pair of A and B:\n",
+        "    first as A\n",
+        "    second as B\n",
+        "\n",
+        "let p be Pair with 3 and \"x\"\n",
+        "say field first of p\n",
+        "say field second of p\n",
+        "say p\n",
+        "set field first of p to 9\n",
+        "say p\n",
+        "say copy of p\n",
+        "\n",
+        "to swap with p as a record Pair of text, number:\n",
+        "    give back Pair with (field second of p) and (field first of p)\n",
+        "say swap with (Pair with \"y\" and 7)\n",
+        "\n",
+        "kind Box of T:\n",
+        "    value as T\n",
+        "say field value of (Box with 42)\n",
+        "say field value of (Box with \"hi\")\n",
+        "say Box with true\n",
+    );
+    let (stdout, stderr, code) = run_full("generic_kinds", src);
+    assert_eq!(
+        stdout,
+        concat!(
+            "3\n",
+            "x\n",
+            "Pair(first: 3, second: x)\n",
+            "Pair(first: 9, second: x)\n",
+            "Pair(first: 9, second: x)\n",
+            "Pair(first: 7, second: y)\n",
+            "42\n",
+            "hi\n",
+            "Box(value: true)\n",
+        )
+    );
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn rpms_builds_installs_indexes_and_removes_a_package() {
     let root = std::env::temp_dir().join(format!("rusk-rpms-{}", std::process::id()));
     let project = root.join("project");

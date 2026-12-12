@@ -441,9 +441,23 @@ impl Parser {
         if self.is_word("kind") {
             self.bump();
             let name = self.name("after 'kind'")?;
+            let mut params = Vec::new();
+            if self.eat_word("of") {
+                loop {
+                    params.push(self.name("after 'of' in a kind declaration")?);
+                    if !self.eat_word("and") {
+                        break;
+                    }
+                }
+            }
             self.need(Tok::Colon, "after the kind name,")?;
             let fields = self.kind_fields()?;
-            return Ok(Stmt::KindDef { name, fields, line });
+            return Ok(Stmt::KindDef {
+                name,
+                params,
+                fields,
+                line,
+            });
         }
 
         if self.is_word("give") {
@@ -884,7 +898,20 @@ impl Parser {
                 if word == "record" {
                     self.bump();
                     let name = self.name("after 'record'")?;
-                    return Ok(Ty::Record(name));
+                    let mut args = Vec::new();
+                    if self.eat_word("of") {
+                        loop {
+                            if !self.eat_word("a") {
+                                self.eat_word("an");
+                            }
+                            args.push(self.type_name("in a record's type arguments,")?);
+                            if self.peek() != &Tok::Comma {
+                                break;
+                            }
+                            self.bump();
+                        }
+                    }
+                    return Ok(Ty::Record(name, args));
                 }
                 if word == "truth" {
                     self.bump();
@@ -905,10 +932,10 @@ impl Parser {
                     "text" => Ty::Str,
                     "boolean" | "booleans" => Ty::Bool,
                     _ => {
-                        return Err(format!(
-                            "line {}: {after} I expected 'a number', 'text', 'a truth value', 'a list of ...', or 'a function taking ... giving back ...', but found '{word}'",
-                            self.line()
-                        ))
+                        // An unknown word is a kind's type parameter, such as
+                        // `A` in `kind Pair of A and B:`.
+                        self.bump();
+                        return Ok(Ty::Var(word));
                     }
                 };
                 self.bump();

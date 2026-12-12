@@ -21,12 +21,12 @@
 //! with `exit(2)`.
 
 use crate::ast::{
-    lambda_free_names, Base, BinOp, Elem, Expr, FuncTy, GuiControlKind, Param, Program, Stmt, Ty,
-    UnOp,
+    lambda_free_names, Base, BinOp, Elem, Expr, FuncTy, GuiControlKind, KindInfo, Param, Program,
+    Stmt, Ty, UnOp,
 };
 use crate::backend::*;
 use crate::types::Sig;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Offset of the itoa scratch buffer inside the data area.
 const ITOA_OFFSET: u64 = 0x2000;
@@ -237,20 +237,22 @@ pub fn compile_for_with_optimization(
         }
     }
 
-    // One printer and copier per kind, named after the kind.
-    for stmt in &program.stmts {
-        if let Stmt::KindDef { name, fields, .. } = stmt {
-            cg.emit_kind_printer(name, fields);
-            cg.emit_kind_copier(name, fields);
-        }
-    }
-
     // Closure bodies come next. A closure can create another closure, so keep
     // draining the queue. This happens before the list helpers so any nested
     // shapes the bodies copy or print are discovered in time.
     while !cg.pending_lambdas.is_empty() {
         let pending = cg.pending_lambdas.remove(0);
         cg.lambda_body(pending)?;
+    }
+
+    // Kind printers and copiers are emitted on demand, once per instantiation.
+    while !cg.pending_kind_helpers.is_empty() {
+        let (prefix, name, args) = cg.pending_kind_helpers.remove(0);
+        if prefix == "print" {
+            cg.emit_kind_printer(&name, &args);
+        } else {
+            cg.emit_kind_copier(&name, &args);
+        }
     }
 
     cg.emit_nested_helpers();
@@ -361,6 +363,10 @@ struct Codegen {
     gui_used: bool,
     /// The native GUI helper is emitted at most once.
     gui_runtime_emitted: bool,
+    /// Kind print/copy helpers already planned, keyed by their label.
+    kind_helpers: HashSet<String>,
+    /// Helpers still to emit, as (prefix, kind, type arguments).
+    pending_kind_helpers: Vec<(String, String, Vec<Ty>)>,
 }
 
 #[derive(Clone)]
@@ -403,6 +409,8 @@ impl Codegen {
             pending_lambdas: Vec::new(),
             gui_used: false,
             gui_runtime_emitted: false,
+            kind_helpers: HashSet::new(),
+            pending_kind_helpers: Vec::new(),
         }
     }
 
@@ -2032,8 +2040,8 @@ impl Codegen {
                         args.len()
                     ));
                 }
-                if let Some(fields) = sig.kind.clone() {
-                    return self.make_record(name, &fields, args);
+                if let Some(info) = sig.kind.clone() {
+                    return self.make_record(name, &info, args);
                 }
                 let block = self.arg_block(args)?;
                 self.asm.movz_reg(X17, 0);
@@ -2230,10 +2238,12 @@ impl Codegen {
                     }
                     Ty::Int | Ty::Float | Ty::Bool => Ok(ty),
                     Ty::Func(_) => Ok(ty),
-                    Ty::Record(name) => {
-                        let label = format!("copy_{name}");
+                    // A type parameter is rejected by the type checker.
+                    Ty::Var(_) => Ok(ty),
+                    Ty::Record(name, args) => {
+                        let label = self.kind_helper("copy", &name, &args);
                         self.asm.bl_label(&label);
-                        Ok(Ty::Record(name))
+                        Ok(Ty::Record(name, args))
                     }
                     Ty::Nothing => {
                         Err("there's nothing to copy — that function gives nothing back"
@@ -2726,11 +2736,14 @@ impl Codegen {
                 self.asm.mov_abs(X0, id);
                 self.emit_print_text(fd);
             }
-            Ty::Record(name) => {
+            Ty::Record(name, args) => {
+                let label = self.kind_helper("print", &name, &args);
                 self.asm.mov_imm64(X9, fd);
-                self.asm.bl_label(&format!("print_{name}"));
+                self.asm.bl_label(&label);
                 self.emit_newline(fd);
             }
+            // A type parameter is rejected by the type checker before codegen.
+            Ty::Var(_) => {}
             Ty::Nothing => {}
         }
     }
@@ -5026,17 +5039,69 @@ impl Codegen {
         Ok(())
     }
 
-    /// Find a field's position and kind in a kind signature.
-    fn kind_field(&self, kind: &str, name: &str) -> Result<(usize, Ty), String> {
+    /// A short, label-safe tag for one kind.
+    fn type_tag(ty: &Ty) -> String {
+        match ty {
+            Ty::Int => "n".to_string(),
+            Ty::Float => "d".to_string(),
+            Ty::Str => "t".to_string(),
+            Ty::Bool => "b".to_string(),
+            Ty::Record(name, args) => {
+                let inner: Vec<String> = args.iter().map(Self::type_tag).collect();
+                format!("r{}_{}", name.replace('.', "_"), inner.join("_"))
+            }
+            Ty::Array(elem) => format!("l{}", elem.tag()),
+            Ty::Func(_) => "f".to_string(),
+            Ty::Var(name) => format!("v{name}"),
+            Ty::Nothing => "z".to_string(),
+        }
+    }
+
+    /// The label for a kind's print or copy helper at one set of type
+    /// arguments. Plain kinds keep the short `print_NAME` form.
+    fn kind_helper_label(prefix: &str, name: &str, args: &[Ty]) -> String {
+        if args.is_empty() {
+            return format!("{prefix}_{name}");
+        }
+        let tags: Vec<String> = args.iter().map(Self::type_tag).collect();
+        format!("{prefix}_{name}__{}", tags.join("_"))
+    }
+
+    /// Plan a kind helper if it has not been planned, and return its label.
+    fn kind_helper(&mut self, prefix: &str, name: &str, args: &[Ty]) -> String {
+        let label = Self::kind_helper_label(prefix, name, args);
+        if self.kind_helpers.insert(label.clone()) {
+            self.pending_kind_helpers
+                .push((prefix.to_string(), name.to_string(), args.to_vec()));
+        }
+        label
+    }
+
+    /// Find a field's position and kind in a record type.
+    fn kind_field(&self, kind: &str, args: &[Ty], name: &str) -> Result<(usize, Ty), String> {
         let Some(sig) = self.funcs.get(kind) else {
             return Err(format!("I don't know a kind called '{kind}'"));
         };
-        let Some(fields) = &sig.kind else {
+        let Some(info) = &sig.kind else {
             return Err(format!("'{kind}' is not a kind"));
         };
-        for (index, field) in fields.iter().enumerate() {
+        if args.len() != info.params.len() {
+            return Err(format!(
+                "'{kind}' needs {} type argument{}, but got {}",
+                info.params.len(),
+                if info.params.len() == 1 { "" } else { "s" },
+                args.len()
+            ));
+        }
+        let subst: HashMap<String, Ty> = info
+            .params
+            .iter()
+            .cloned()
+            .zip(args.iter().cloned())
+            .collect();
+        for (index, field) in info.fields.iter().enumerate() {
             if field.name == name {
-                return Ok((index, field.ty.clone()));
+                return Ok((index, crate::types::substitute(&field.ty, &subst)));
             }
         }
         Err(format!("'{kind}' has no field called '{name}'"))
@@ -5044,7 +5109,25 @@ impl Codegen {
 
     /// Build a record: fields go into an argument block, then a heap block of
     /// one word per field is filled from it.
-    fn make_record(&mut self, name: &str, fields: &[Param], args: &[Expr]) -> Result<Ty, String> {
+    fn make_record(&mut self, name: &str, info: &KindInfo, args: &[Expr]) -> Result<Ty, String> {
+        let mut subst: HashMap<String, Ty> = HashMap::new();
+        for (i, arg) in args.iter().enumerate() {
+            if let Some(actual) = self.expr_type(arg)? {
+                crate::types::unify(&info.fields[i].ty, &actual, &mut subst)?;
+            }
+        }
+        let mut type_args = Vec::new();
+        for param in &info.params {
+            match subst.get(param) {
+                Some(found) => type_args.push(found.clone()),
+                None => {
+                    return Err(format!(
+                        "I can't work out what '{param}' is from these arguments"
+                    ))
+                }
+            }
+        }
+        let fields = &info.fields;
         let block = self.arg_block(args)?;
         self.asm.mov_imm64(X0, (fields.len() * 8) as u64);
         self.asm.bl_label("heap_alloc");
@@ -5059,16 +5142,16 @@ impl Codegen {
         if block > 0 {
             self.asm.add_imm(SP, SP, block);
         }
-        Ok(Ty::Record(name.to_string()))
+        Ok(Ty::Record(name.to_string(), type_args))
     }
 
     /// `field NAME of RECORD`: load one word from the record block.
     fn field(&mut self, record: &Expr, name: &str) -> Result<Ty, String> {
         let ty = self.expr(record)?;
-        let Ty::Record(kind) = ty else {
+        let Ty::Record(kind, args) = ty else {
             return Err(format!("'field' needs a record, but this is {ty}"));
         };
-        let (index, field_ty) = self.kind_field(&kind, name)?;
+        let (index, field_ty) = self.kind_field(&kind, &args, name)?;
         self.asm.mov_reg_reg(X1, X0);
         self.asm.ldr(X0, X1, (index * 8) as u32);
         Ok(field_ty)
@@ -5077,10 +5160,10 @@ impl Codegen {
     /// `set field NAME of RECORD to VALUE`: store one word in the record.
     fn set_field(&mut self, record: &Expr, name: &str, value: &Expr) -> Result<(), String> {
         let ty = self.expr(record)?;
-        let Ty::Record(kind) = ty else {
+        let Ty::Record(kind, args) = ty else {
             return Err(format!("'set field' needs a record, but this is {ty}"));
         };
-        let (index, field_ty) = self.kind_field(&kind, name)?;
+        let (index, field_ty) = self.kind_field(&kind, &args, name)?;
         self.asm.push_reg(X0);
         let value_ty = self.expr(value)?;
         if value_ty != field_ty {
@@ -5093,21 +5176,34 @@ impl Codegen {
         Ok(())
     }
 
-    /// Emit `print_NAME`, which writes a record to the descriptor in X9.
-    fn emit_kind_printer(&mut self, name: &str, fields: &[Param]) {
-        self.asm.label(&format!("print_{name}"));
+    /// Emit `print_NAME...`, which writes a record to the descriptor in X9.
+    fn emit_kind_printer(&mut self, name: &str, args: &[Ty]) {
+        let label = Self::kind_helper_label("print", name, args);
+        let Some(sig) = self.funcs.get(name).cloned() else {
+            return;
+        };
+        let Some(info) = sig.kind else {
+            return;
+        };
+        let subst: HashMap<String, Ty> = info
+            .params
+            .iter()
+            .cloned()
+            .zip(args.iter().cloned())
+            .collect();
+        self.asm.label(&label);
         self.asm.sub_imm(SP, SP, 32);
         self.asm.str(X19, SP, 0);
         self.asm.str(X30, SP, 8);
         self.asm.mov_reg_reg(X19, X0);
         self.emit_write_literal_x9(&format!("{name}("));
-        for (i, field) in fields.iter().enumerate() {
+        for (i, field) in info.fields.iter().enumerate() {
             if i > 0 {
                 self.emit_write_literal_x9(", ");
             }
             self.emit_write_literal_x9(&format!("{}: ", field.name));
             self.asm.ldr(X0, X19, (i * 8) as u32);
-            match field.ty {
+            match crate::types::substitute(&field.ty, &subst) {
                 Ty::Int => {
                     self.asm.bl_label("print_int");
                 }
@@ -5133,9 +5229,17 @@ impl Codegen {
         self.asm.ret();
     }
 
-    /// Emit `copy_NAME`, which copies a record block word by word.
-    fn emit_kind_copier(&mut self, name: &str, fields: &[Param]) {
-        self.asm.label(&format!("copy_{name}"));
+    /// Emit `copy_NAME...`, which copies a record block word by word.
+    fn emit_kind_copier(&mut self, name: &str, args: &[Ty]) {
+        let label = Self::kind_helper_label("copy", name, args);
+        let Some(sig) = self.funcs.get(name).cloned() else {
+            return;
+        };
+        let Some(info) = sig.kind else {
+            return;
+        };
+        let fields = info.fields;
+        self.asm.label(&label);
         self.asm.sub_imm(SP, SP, 32);
         self.asm.str(X19, SP, 0);
         self.asm.str(X30, SP, 8);

@@ -306,7 +306,17 @@ fn funcdefs(stmts: Vec<Stmt>) -> Vec<Stmt> {
 
 fn optimize_stmt(stmt: Stmt, stats: &mut Stats) -> Stmt {
     match stmt {
-        Stmt::KindDef { name, fields, line } => Stmt::KindDef { name, fields, line },
+        Stmt::KindDef {
+            name,
+            params,
+            fields,
+            line,
+        } => Stmt::KindDef {
+            name,
+            params,
+            fields,
+            line,
+        },
         Stmt::SetField {
             record,
             name,

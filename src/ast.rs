@@ -147,7 +147,7 @@ impl Elem {
             Ty::Array(elem) => Some(elem.nested()),
             Ty::Func(ft) => Some(Elem::function(ft.clone())),
             // Lists of decimal numbers and records are not supported yet.
-            Ty::Float | Ty::Record(_) => None,
+            Ty::Float | Ty::Record(..) | Ty::Var(_) => None,
             Ty::Nothing => None,
         }
     }
@@ -222,11 +222,20 @@ pub enum Ty {
     Array(Elem),
     /// A callable value: a pointer to `[code][capture count][capture...]`.
     Func(Rc<FuncTy>),
-    /// A named record: a heap block of 8-byte fields. The field names and
-    /// kinds live in the kind table keyed by this name.
-    Record(String),
+    /// A named record and its type arguments: a heap block of 8-byte fields.
+    /// The field names and kinds live in the kind table keyed by the name.
+    Record(String, Vec<Ty>),
+    /// A kind's type parameter, before an argument fills it in.
+    Var(String),
     /// What a function "gives back" when it uses no `give back` at all.
     Nothing,
+}
+
+/// What a kind declaration holds: its type parameters and their fields.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KindInfo {
+    pub params: Vec<String>,
+    pub fields: Vec<Param>,
 }
 
 impl Ty {
@@ -247,7 +256,14 @@ impl fmt::Display for Ty {
             Ty::Bool => write!(f, "a truth value"),
             Ty::Array(elem) => write!(f, "a list of {}", elem.plural()),
             Ty::Func(ft) => write!(f, "{ft}"),
-            Ty::Record(name) => write!(f, "a {name}"),
+            Ty::Record(name, args) => {
+                if args.is_empty() {
+                    return write!(f, "a {name}");
+                }
+                let parts: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+                write!(f, "a {name} of {}", parts.join(", "))
+            }
+            Ty::Var(name) => write!(f, "{name}"),
             Ty::Nothing => write!(f, "nothing"),
         }
     }
@@ -537,9 +553,11 @@ pub enum Stmt {
         value: Expr,
         line: usize,
     },
-    /// `kind NAME:` followed by one indented `field as TYPE` per line.
+    /// `kind NAME of A and B:` followed by one indented `field as TYPE` per
+    /// line.
     KindDef {
         name: String,
+        params: Vec<String>,
         fields: Vec<Param>,
         line: usize,
     },

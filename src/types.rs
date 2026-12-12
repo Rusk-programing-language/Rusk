@@ -17,8 +17,8 @@ pub struct Sig {
     /// One flag per parameter: `true` when it was written `as a view of ...`.
     pub borrowed: Vec<bool>,
     pub ret: Ty,
-    /// When this name is a kind, the fields its constructor takes.
-    pub kind: Option<Vec<Param>>,
+    /// When this name is a kind, its type parameters and fields.
+    pub kind: Option<KindInfo>,
 }
 
 /// The most parameters a function or function value may take. Arguments are
@@ -31,7 +31,7 @@ pub const MAX_PARAMS: usize = 128;
 struct SigInfer {
     params: Vec<Ty>,
     ret: Option<Ty>,
-    kind: Option<Vec<Param>>,
+    kind: Option<KindInfo>,
 }
 
 type Sigs = HashMap<String, SigInfer>;
@@ -50,7 +50,7 @@ type Scope = HashMap<String, Scoped>;
 pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
     // Collect top-level definitions first, so calls can appear before them.
     let mut defs: Vec<(&String, &Vec<Param>, &Vec<Stmt>, usize)> = Vec::new();
-    let mut kinds: Vec<(&String, &Vec<Param>, usize)> = Vec::new();
+    let mut kinds: Vec<(&String, &Vec<String>, &Vec<Param>, usize)> = Vec::new();
     for stmt in &program.stmts {
         match stmt {
             Stmt::FuncDef {
@@ -66,11 +66,24 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
                 }
                 defs.push((name, params, body, *line));
             }
-            Stmt::KindDef { name, fields, line } => {
+            Stmt::KindDef {
+                name,
+                params,
+                fields,
+                line,
+            } => {
                 if defs.iter().any(|(n, ..)| *n == name) || kinds.iter().any(|(n, ..)| *n == name) {
                     return Err(format!(
                         "line {line}: there's already something called '{name}'"
                     ));
+                }
+                let mut seen_params = std::collections::HashSet::new();
+                for param in params {
+                    if !seen_params.insert(param.clone()) {
+                        return Err(format!(
+                            "line {line}: the kind '{name}' has two type parameters called '{param}'"
+                        ));
+                    }
                 }
                 let mut seen = std::collections::HashSet::new();
                 for field in fields {
@@ -80,17 +93,24 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
                             field.name
                         ));
                     }
-                    match field.ty {
+                    match &field.ty {
                         Ty::Int | Ty::Bool | Ty::Str => {}
-                        ref other => {
+                        Ty::Var(v) if seen_params.contains(v) => {}
+                        Ty::Var(v) => {
                             return Err(format!(
-                                "line {line}: field '{}' of '{name}' is {other}; kinds hold numbers, text, or truth values for now",
+                                "line {line}: field '{}' of '{name}' uses '{v}', which is not a type parameter of the kind",
+                                field.name
+                            ))
+                        }
+                        other => {
+                            return Err(format!(
+                                "line {line}: field '{}' of '{name}' is {other}; kinds hold numbers, text, truth values, or a type parameter",
                                 field.name
                             ))
                         }
                     }
                 }
-                kinds.push((name, fields, *line));
+                kinds.push((name, params, fields, *line));
             }
             _ => {}
         }
@@ -117,6 +137,11 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
         for (name, params, body, _line) in &defs {
             let mut scope = global_scope.clone();
             for p in params.iter() {
+                if has_type_var(&p.ty) {
+                    return Err(format!(
+                        "line {_line}: '{name}' uses a type parameter in a function; type parameters only work in kind declarations for now"
+                    ));
+                }
                 scope.insert(
                     p.name.clone(),
                     Scoped {
@@ -182,14 +207,20 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
             },
         );
     }
-    for (name, fields, _) in &kinds {
+    for (name, params, fields, _) in &kinds {
         out.insert(
             (*name).clone(),
             Sig {
                 params: fields.iter().map(|f| f.ty.clone()).collect(),
                 borrowed: vec![false; fields.len()],
-                ret: Ty::Record((*name).clone()),
-                kind: Some((*fields).clone()),
+                ret: Ty::Record(
+                    (*name).clone(),
+                    params.iter().map(|p| Ty::Var((*p).clone())).collect(),
+                ),
+                kind: Some(KindInfo {
+                    params: (*params).clone(),
+                    fields: (*fields).clone(),
+                }),
             },
         );
     }
@@ -197,14 +228,20 @@ pub fn check(program: &Program) -> Result<HashMap<String, Sig>, String> {
 }
 
 /// Add a constructor signature for every kind to an inference table.
-fn add_kinds(sigs: &mut Sigs, kinds: &[(&String, &Vec<Param>, usize)]) {
-    for (name, fields, _) in kinds {
+fn add_kinds(sigs: &mut Sigs, kinds: &[(&String, &Vec<String>, &Vec<Param>, usize)]) {
+    for (name, params, fields, _) in kinds {
         sigs.insert(
             (*name).clone(),
             SigInfer {
                 params: fields.iter().map(|f| f.ty.clone()).collect(),
-                ret: Some(Ty::Record((*name).clone())),
-                kind: Some((*fields).clone()),
+                ret: Some(Ty::Record(
+                    (*name).clone(),
+                    params.iter().map(|p| Ty::Var((*p).clone())).collect(),
+                )),
+                kind: Some(KindInfo {
+                    params: (*params).clone(),
+                    fields: (*fields).clone(),
+                }),
             },
         );
     }
@@ -812,23 +849,84 @@ fn record_field_type(
     sigs: &Sigs,
 ) -> Result<Option<Ty>, String> {
     let t = type_of(record, scope, sigs)?;
-    let kind = match t {
-        Some(Ty::Record(kind)) => kind,
+    let (kind, args) = match t {
+        Some(Ty::Record(kind, args)) => (kind, args),
         Some(other) => return Err(format!("'field' needs a record, but this is {other}")),
         None => return Ok(None),
     };
     let Some(sig) = sigs.get(&kind) else {
         return Err(format!("I don't know a kind called '{kind}'"));
     };
-    let Some(fields) = &sig.kind else {
+    let Some(info) = &sig.kind else {
         return Err(format!("'{kind}' is not a kind"));
     };
-    for field in fields {
+    if args.len() != info.params.len() {
+        return Err(format!(
+            "'{kind}' needs {} type argument{}, but got {}",
+            info.params.len(),
+            if info.params.len() == 1 { "" } else { "s" },
+            args.len()
+        ));
+    }
+    let subst: HashMap<String, Ty> = info.params.iter().cloned().zip(args).collect();
+    for field in &info.fields {
         if field.name == name {
-            return Ok(Some(field.ty.clone()));
+            return Ok(Some(substitute(&field.ty, &subst)));
         }
     }
     Err(format!("'{kind}' has no field called '{name}'"))
+}
+
+/// True when a kind still contains an unfilled type parameter.
+pub fn has_type_var(ty: &Ty) -> bool {
+    match ty {
+        Ty::Var(_) => true,
+        Ty::Record(_, args) => args.iter().any(has_type_var),
+        _ => false,
+    }
+}
+
+/// Fill type parameters in with the types a call worked out.
+pub fn substitute(ty: &Ty, subst: &HashMap<String, Ty>) -> Ty {
+    match ty {
+        Ty::Var(name) => subst.get(name).cloned().unwrap_or_else(|| ty.clone()),
+        Ty::Record(name, args) => Ty::Record(
+            name.clone(),
+            args.iter().map(|arg| substitute(arg, subst)).collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// Match an expected kind (which may contain type parameters) against the
+/// kind an argument actually has, extending `subst`.
+pub fn unify(expected: &Ty, actual: &Ty, subst: &mut HashMap<String, Ty>) -> Result<(), String> {
+    match expected {
+        Ty::Var(name) => match subst.get(name).cloned() {
+            Some(bound) => unify(&bound, actual, subst)
+                .map_err(|_| format!("'{name}' can't be both {bound} and {actual}")),
+            None => {
+                subst.insert(name.clone(), actual.clone());
+                Ok(())
+            }
+        },
+        Ty::Record(name, args) => match actual {
+            Ty::Record(other, actual_args) if name == other && args.len() == actual_args.len() => {
+                for (want, got) in args.iter().zip(actual_args) {
+                    unify(want, got, subst)?;
+                }
+                Ok(())
+            }
+            _ => Err(format!("this needs {expected}, but got {actual}")),
+        },
+        _ => {
+            if expected == actual {
+                Ok(())
+            } else {
+                Err(format!("this needs {expected}, but got {actual}"))
+            }
+        }
+    }
 }
 
 fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
@@ -880,6 +978,30 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
                     if sig.params.len() == 1 { "" } else { "s" },
                     args.len()
                 ));
+            }
+            if let Some(info) = &sig.kind {
+                // A kind's constructor fills in its type parameters from the
+                // argument kinds.
+                let mut subst: HashMap<String, Ty> = HashMap::new();
+                for (i, arg) in args.iter().enumerate() {
+                    let got = type_of(arg, scope, sigs)?;
+                    if let Some(got) = got {
+                        unify(&sig.params[i], &got, &mut subst)
+                            .map_err(|m| format!("argument {} of '{name}': {m}", i + 1))?;
+                    }
+                }
+                let mut type_args = Vec::new();
+                for param in &info.params {
+                    match subst.get(param) {
+                        Some(found) => type_args.push(found.clone()),
+                        None => {
+                            return Err(format!(
+                                "I can't work out what '{param}' is from these arguments; use one of them in a field"
+                            ))
+                        }
+                    }
+                }
+                return Ok(Some(Ty::Record(name.clone(), type_args)));
             }
             for (i, arg) in args.iter().enumerate() {
                 let got = type_of(arg, scope, sigs)?;
@@ -1411,7 +1533,7 @@ fn type_of(e: &Expr, scope: &Scope, sigs: &Sigs) -> Result<Option<Ty>, String> {
                     "function values don't compare — call one with 'call ... with ...'".to_string(),
                 );
             }
-            if matches!(lt, Ty::Record(_)) || matches!(rt, Ty::Record(_)) {
+            if matches!(lt, Ty::Record(..)) || matches!(rt, Ty::Record(..)) {
                 return Err("records don't compare yet".to_string());
             }
             match op {
