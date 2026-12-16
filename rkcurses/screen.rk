@@ -1,0 +1,63 @@
+# screen.rk — the drawing surface.
+#
+# A screen is a list of text rows of equal display width: curses' `stdscr` is
+# just one of these. Drawing functions take the screen and give it back, the
+# usual Rusk ownership shape:
+#
+#     let s be rkcurses_screen_new with 40 and 10
+#     set s to rkcurses_put with s and 2 and 3 and "hello"
+#     write (rkcurses_text with s) to screen
+#
+# The width-aware splicing and row diffing live in wheat's screen module;
+# rkcurses gives them the curses vocabulary and adds the refresh step.
+
+import "wheat/screen"
+import "wheat/console"
+
+# A screen of `width` by `height` spaces.
+to rkcurses_screen_new with width as number and height as number:
+    give back wheat_screen_new with width and height
+
+# The width of a screen.
+to rkcurses_screen_columns with screen as view of a list of text:
+    give back wheat_screen_width with screen
+
+# The height of a screen.
+to rkcurses_screen_lines with screen as view of a list of text:
+    give back wheat_screen_height with screen
+
+# Put text at a 1-based column and row. Newlines write further rows.
+to rkcurses_put with screen as a list of text and x as number and y as number and body as view of text:
+    give back wheat_screen_put with screen and x and y and body
+
+# Fill a rectangle with repeated text.
+to rkcurses_fill with screen as a list of text and x as number and y as number and width as number and height as number and body as view of text:
+    give back wheat_screen_fill with screen and x and y and width and height and body
+
+# A horizontal line.
+to rkcurses_hline with screen as a list of text and x as number and y as number and count as number and ch as view of text:
+    give back wheat_screen_hline with screen and x and y and count and ch
+
+# A vertical line.
+to rkcurses_vline with screen as a list of text and x as number and y as number and count as number and ch as view of text:
+    give back wheat_screen_vline with screen and x and y and count and ch
+
+# A frame in the named box style (light, heavy, double, rounded, ascii).
+to rkcurses_box with screen as a list of text and x as number and y as number and width as number and height as number and kind as view of text:
+    give back wheat_screen_box with screen and x and y and width and height and kind
+
+# Blank every row, keeping the size.
+to rkcurses_erase with screen as a list of text:
+    give back wheat_screen_clear with screen
+
+# The screen as one text block.
+to rkcurses_text with screen as view of a list of text:
+    give back wheat_screen_text with screen
+
+# Only the changed rows, each after an absolute cursor move.
+to rkcurses_diff with previous as view of a list of text and next as view of a list of text:
+    give back wheat_screen_diff with previous and next
+
+# Push a new screen: move home and send only the rows that changed.
+to rkcurses_refresh with previous as view of a list of text and next as view of a list of text:
+    write (wheat_console_home + (rkcurses_diff with previous and next)) to screen

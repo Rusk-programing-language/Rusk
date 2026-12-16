@@ -2157,6 +2157,21 @@ fn build_test_shared_object(aarch64: bool) -> Vec<u8> {
 }
 
 #[test]
+fn the_rkcurses_demo_frame_renders() {
+    let src = concat!(
+        "import \"rkcurses/demo\"\n",
+        "say rkcurses_text with (rkcurses_demo_frame)\n",
+    );
+    let (stdout, stderr, code) = run_full("rkcurses", src);
+    assert!(stdout.contains("rkcurses demo"), "{stdout}");
+    assert!(stdout.contains("> two"), "{stdout}");
+    assert!(stdout.contains("╭"), "{stdout}");
+    assert!(stdout.contains(" q quits "), "{stdout}");
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn kinds_take_type_parameters() {
     let src = concat!(
         "kind Pair of A and B:\n",

@@ -7,3 +7,6 @@
 !/examples/lib/*.rk
 
 /a.out
+
+# built rkcurses packages
+/rkcurses/dist/

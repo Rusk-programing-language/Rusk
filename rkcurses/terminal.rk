@@ -1,0 +1,57 @@
+# terminal.rk — the terminal layer for rkcurses.
+#
+# Python curses starts with `initscr()` and ends with `endwin()`. rkcurses
+# splits that into `rkcurses_begin` and `rkcurses_end`, which write the escape
+# sequences themselves, and keeps the drawing surface in screen.rk.
+#
+# The sequences are ANSI/VT100. Windows Terminal and current conhost
+# understand them; on Windows the raw-mode switch is the same
+# `turn on raw terminal` primitive, which the Windows target implements for
+# the console. `write ... to screen` is used instead of `say` because a cursor
+# move must not be followed by a newline.
+
+import "wheat/console"
+import "wheat/text"
+
+# The width to lay out for: COLUMNS, or 80.
+to rkcurses_columns:
+    give back wheat_console_columns
+
+# The height to lay out for: LINES, or 24.
+to rkcurses_rows:
+    give back wheat_console_rows
+
+# True on Windows, where the console needs its virtual-terminal mode.
+to rkcurses_is_windows:
+    let os be environment "OS"
+    if os is "":
+        give back false
+    give back text_contains with os and "Windows"
+
+# Begin a full-screen session: raw input, alternate screen, hidden cursor.
+to rkcurses_begin:
+    turn on raw terminal
+    write (wheat_console_alt_screen + wheat_console_hide_cursor + wheat_console_clear) to screen
+
+# End a session and put the terminal back.
+to rkcurses_end:
+    write (wheat_console_show_cursor + wheat_console_normal_screen) to screen
+    turn off raw terminal
+
+# Move the cursor to a 1-based row and column.
+to rkcurses_move_to with row as number and column as number:
+    write (wheat_console_move_to with row and column) to screen
+
+# Clear the screen and go home.
+to rkcurses_clear:
+    write (wheat_console_clear) to screen
+
+# Wait without spinning. `wait for` ignores a negative descriptor, so this is
+# a plain timeout.
+to rkcurses_wait with milliseconds as number:
+    if milliseconds is more than 0:
+        wait for -1 for milliseconds milliseconds
+
+# One bell.
+to rkcurses_bell:
+    write (wheat_console_bell) to screen

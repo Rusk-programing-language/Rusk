@@ -1760,6 +1760,7 @@ them.
 | `rusklib/files/files.rk` | canonical file and directory helpers; `rusklib/files.rk` forwards to it |
 | `rusklib/rusklib.rk` | one import that pulls in the whole helper bundle |
 | `rusklib/wheat/` | **wheat**, the terminal UI library: widths, colours, styles, boxes, tables, progress bars, panels, layout, and themes |
+| `rkcurses/` | **rkcurses**, a curses-style terminal library: a screen grid, windows, menus, dialogs, keys, styles, and a refresh diff |
 | `fastlib/simple/` | **simple**, the native GUI library: windows, buttons, labels, fields, events, dialogs, themes, and layouts |
 | `selfhost/interpreter.rk` | an integer-expression interpreter written in Rusk and compiled by Rusk |
 | `toastset`, `toastset.ps1` | the shell installer and its native Windows installer; both download a release and upgrade in place |

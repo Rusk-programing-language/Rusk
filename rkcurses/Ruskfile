@@ -1,0 +1,5 @@
+let package_name be "rkcurses"
+let package_version be "1.0.0"
+let package_description be "a curses-style terminal UI library in Rusk"
+let package_license be "MIT"
+let package_requires be ["wheat"]

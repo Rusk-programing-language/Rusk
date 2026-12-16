@@ -1,0 +1,45 @@
+# style.rk — attributes and colours.
+#
+# curses has attron/attroff and colour pairs. Here a style is plain text, like
+# wheat's: `bold`, `underline`, `reverse`, `red`, `white on blue`, or a
+# combination such as `bold #ff8800`. `rkcurses_styled` wraps a piece of text
+# in the matching escape codes and `rkcurses_plain` strips them again.
+#
+#     say rkcurses_styled with "ready" and "bold green"
+#     say rkcurses_pair with "white" and "blue"
+
+import "wheat/style"
+import "wheat/text"
+
+# `body` with the style applied.
+to rkcurses_styled with body as view of text and spec as view of text:
+    give back wheat_style_apply with body and spec
+
+# The escape prefix for a style, or "".
+to rkcurses_style_on with spec as view of text:
+    give back wheat_style_prefix with spec
+
+# The escape suffix that ends a style.
+to rkcurses_style_off with spec as view of text:
+    give back wheat_style_suffix with spec
+
+# A foreground and background pair, as wheat writes colours.
+to rkcurses_pair with foreground as view of text and background as view of text:
+    give back foreground + " on " + background
+
+# Common attributes, so callers do not have to remember the words.
+to rkcurses_bold:
+    give back "bold"
+
+to rkcurses_dim:
+    give back "dim"
+
+to rkcurses_underline:
+    give back "underline"
+
+to rkcurses_reverse:
+    give back "reverse"
+
+# Remove escape codes from text.
+to rkcurses_plain with body as view of text:
+    give back wheat_text_strip_ansi with body

@@ -559,8 +559,9 @@ helpers, the
 `wheat` terminal UI
 library, and a bundle that imports everything. The root-level
 [`wheat/`](wheat/) folder is a signpost to [`rusklib/wheat/`](rusklib/wheat/).
-`fastlib/` holds libraries built on language primaries, starting with the
-`simple` GUI:
+The top-level [`rkcurses/`](rkcurses/) folder is a curses-style terminal UI
+library packaged with rpms. `fastlib/` holds libraries built on language
+primaries, starting with the `simple` GUI:
 
 ```rusk
 import "semver"

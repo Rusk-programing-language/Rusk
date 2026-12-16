@@ -1,0 +1,88 @@
+# widgets.rk — curses-style windows and the common pieces.
+#
+# A curses window is a sub-region of the screen with its own corner. Rusk has
+# no mutable screen object to hide inside a window, so a window here is a
+# rectangle record, and every widget takes the screen and gives it back:
+#
+#     let window be rkcurses_window with 3 and 4 and 20 and 5
+#     set screen to rkcurses_window_box with screen and window
+#     set screen to rkcurses_menu with screen and ["one", "two"] and 1 and window
+#
+# Draw with a window, then refresh the screen.
+
+import "wheat/text"
+import "wheat/bar"
+import "screen"
+
+# A rectangle on the screen, 1-based.
+kind RkcursesWindow:
+    x as number
+    y as number
+    width as number
+    height as number
+
+# One window rectangle.
+to rkcurses_window with x as number and y as number and width as number and height as number:
+    give back RkcursesWindow with x and y and width and height
+
+# Text at the window's top-left corner.
+to rkcurses_window_put with screen as a list of text and window as a view of a record RkcursesWindow and body as view of text:
+    give back rkcurses_put with screen and (field x of window) and (field y of window) and body
+
+# A rounded frame around the window.
+to rkcurses_window_box with screen as a list of text and window as a view of a record RkcursesWindow:
+    give back rkcurses_box with screen and (field x of window) and (field y of window) and (field width of window) and (field height of window) and "rounded"
+
+# The rectangle inside the frame: one cell in from every side.
+to rkcurses_window_inside with window as a view of a record RkcursesWindow:
+    give back RkcursesWindow with ((field x of window) + 1) and ((field y of window) + 1) and ((field width of window) - 2) and ((field height of window) - 2)
+
+# A menu of items with a 1-based selection, clipped to the window.
+to rkcurses_menu with screen as a list of text and items as view of a list of text and selected as number and window as a view of a record RkcursesWindow:
+    let row be field y of window
+    let bottom be row + (field height of window)
+    let i be 1
+    while i is at most length of items and row is less than bottom:
+        let marker be "  "
+        if i is selected:
+            set marker to "> "
+        set screen to rkcurses_put with screen and (field x of window) and row and (marker + (item i of items))
+        set row to row + 1
+        set i to i + 1
+    give back screen
+
+# A centred dialog with a title and a message.
+to rkcurses_dialog with screen as a list of text and title as view of text and message as view of text and width as number:
+    let w be width
+    if w is less than 8:
+        set w to 8
+    let h be 5
+    let x be ((rkcurses_screen_columns with screen) - w) / 2 + 1
+    let y be ((rkcurses_screen_lines with screen) - h) / 2 + 1
+    set screen to rkcurses_box with screen and x and y and w and h and "rounded"
+    set screen to rkcurses_put with screen and (x + 2) and (y + 1) and (wheat_text_ellipsis with title and (w - 4))
+    set screen to rkcurses_put with screen and (x + 2) and (y + 3) and (wheat_text_ellipsis with message and (w - 4))
+    give back screen
+
+# A one-line status message across the last row.
+to rkcurses_status with screen as a list of text and body as view of text:
+    let row be rkcurses_screen_lines with screen
+    let width be rkcurses_screen_columns with screen
+    give back rkcurses_put with screen and 1 and row and (wheat_text_pad_right with body and width)
+
+# A progress bar inside a window's first row.
+to rkcurses_progress with screen as a list of text and window as a view of a record RkcursesWindow and done as number and total as number:
+    let width be (field width of window) - 2
+    if width is less than 1:
+        set width to 1
+    give back rkcurses_put with screen and ((field x of window) + 1) and (field y of window) and (wheat_bar with done and total and width)
+
+# A label and a value on one row, as a form field looks.
+to rkcurses_field_line with screen as a list of text and window as a view of a record RkcursesWindow and label as view of text and value as view of text:
+    set screen to rkcurses_put with screen and (field x of window) and (field y of window) and label
+    let value_x be (field x of window) + (wheat_text_width with label) + 1
+    give back rkcurses_put with screen and value_x and (field y of window) and value
+
+# A button, drawn as `[ label ]`.
+to rkcurses_button with screen as a list of text and window as a view of a record RkcursesWindow and label as view of text:
+    give back rkcurses_put with screen and (field x of window) and (field y of window) and ("[ " + label + " ]")

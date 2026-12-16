@@ -1,0 +1,18 @@
+# rkcurses.rk — one import for the whole curses-style library.
+#
+#     import "rkcurses"
+#
+# pulls in the terminal layer, the screen, styles, input, and widgets. A
+# program that needs one piece can import it directly:
+#
+#     import "rkcurses/screen"
+#     import "rkcurses/widgets"
+#
+# The imports are relative to this file, so the bundle works from a checkout
+# and from a copied package tree with the same layout.
+
+import "terminal"
+import "screen"
+import "style"
+import "input"
+import "widgets"

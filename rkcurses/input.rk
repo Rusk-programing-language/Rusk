@@ -1,0 +1,35 @@
+# input.rk — keys and lines.
+#
+# curses has getch(), noecho(), and cbreak(). Raw mode is part of
+# rkcurses_begin; these helpers read input once it is on.
+#
+#     let key be rkcurses_key
+#     if key is "q":
+#         ...
+#
+# `rkcurses_key` follows escape sequences, so an arrow key reads as
+# "up", "down", "left", or "right".
+
+import "wheat/keys"
+import "terminal"
+
+# One key name, with escape sequences decoded.
+to rkcurses_key:
+    give back wheat_keys_read_named
+
+# One line of input, without its newline.
+to rkcurses_line:
+    give back wheat_keys_read_line
+
+# Everything left on standard input.
+to rkcurses_read_all:
+    give back wheat_keys_read_all
+
+# True at end of input.
+to rkcurses_eof with key as view of text:
+    give back wheat_keys_is_eof with key
+
+# Write a prompt and read a line.
+to rkcurses_prompt with label as view of text:
+    write label to screen
+    give back wheat_keys_read_line
