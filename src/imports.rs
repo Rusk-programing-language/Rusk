@@ -477,6 +477,10 @@ impl Rewriter<'_> {
                 path: self.expr(path, locals),
                 line,
             },
+            Stmt::WriteOut { text, line } => Stmt::WriteOut {
+                text: self.expr(text, locals),
+                line,
+            },
             Stmt::MakeDirectory { path, line } => Stmt::MakeDirectory {
                 path: self.expr(path, locals),
                 line,
@@ -865,6 +869,17 @@ fn resolve(raw: &str, base: Option<&Path>) -> Result<PathBuf, String> {
             }
         }
         add_root(&mut roots, PathBuf::from("."));
+        // Installed packages live in user-chosen roots. `RUSK_PATH` is a
+        // colon-separated list (semicolon on Windows) of folders searched
+        // exactly like the current directory.
+        if let Ok(path) = std::env::var("RUSK_PATH") {
+            let separator = if cfg!(windows) { ';' } else { ':' };
+            for entry in path.split(separator) {
+                if !entry.is_empty() {
+                    add_root(&mut roots, PathBuf::from(entry));
+                }
+            }
+        }
         // An installed compiler should find the libraries that shipped beside
         // it, even when the program lives somewhere else. Walk up from the
         // running executable last, so a file beside the program and the current

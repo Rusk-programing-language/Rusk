@@ -523,6 +523,10 @@ impl Parser {
             self.bump();
             let text = self.expr(true)?;
             self.need_word("to", "after the text in 'write',")?;
+            if self.eat_word("screen") {
+                self.end_of_line()?;
+                return Ok(Stmt::WriteOut { text, line });
+            }
             self.need_word("file", "after 'write ... to',")?;
             let path = self.expr(true)?;
             self.end_of_line()?;

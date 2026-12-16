@@ -63,6 +63,13 @@ to rpms_install with tea as view of text and prefix as view of text and checker 
             let launcher be rpms_launcher with prefix and name
             run command ((copy of checker) + " build " + (text_quote with source) + " -o " + (text_quote with launcher))
 
+    # Expose the package's sources at PREFIX/lib/NAME so a program can find
+    # them with RUSK_PATH=PREFIX/lib.
+    let exposed be (prefix + "/lib/" + name)
+    run command ("mkdir -p " + (text_quote with (prefix + "/lib")))
+    run command ("rm -rf " + (text_quote with exposed))
+    run command ("cp -R " + (text_quote with (target + "/payload")) + " " + (text_quote with exposed))
+
     rpms_state_install with prefix and name and version
     give back true
 
@@ -73,6 +80,7 @@ to rpms_uninstall with name as view of text and prefix as view of text:
         give back false
     let target be rpms_package_dir with prefix and name and version
     run command ("rm -rf " + (text_quote with target))
+    run command ("rm -rf " + (text_quote with (prefix + "/lib/" + name)))
     run command ("rm -f " + (text_quote with (rpms_launcher with prefix and name)))
     rpms_state_remove with prefix and name
     give back true

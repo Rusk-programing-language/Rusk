@@ -504,6 +504,11 @@ pub enum Stmt {
         path: Expr,
         line: usize,
     },
+    /// `write TEXT to screen` — write without a newline, for terminal control.
+    WriteOut {
+        text: Expr,
+        line: usize,
+    },
     /// `make directory PATH` — create a directory, ignoring one that exists.
     MakeDirectory {
         path: Expr,
@@ -862,6 +867,9 @@ fn collect_free_stmts(
                 collect_free_expr(text, bound, free, seen);
                 collect_free_expr(path, bound, free, seen);
             }
+            Stmt::WriteOut { text, .. } => {
+                collect_free_expr(text, bound, free, seen);
+            }
             Stmt::MakeDirectory { path, .. }
             | Stmt::RemoveFile { path, .. }
             | Stmt::RemoveDirectory { path, .. } => {
@@ -957,6 +965,7 @@ impl Stmt {
             | Stmt::AddTo { line, .. }
             | Stmt::Remove { line, .. }
             | Stmt::WriteFile { line, .. }
+            | Stmt::WriteOut { line, .. }
             | Stmt::MakeDirectory { line, .. }
             | Stmt::RemoveFile { line, .. }
             | Stmt::RemoveDirectory { line, .. }

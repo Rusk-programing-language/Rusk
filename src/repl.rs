@@ -570,6 +570,14 @@ impl Session {
                 self.stop = Some(code as i32);
                 Err(STOP.to_string())
             }
+            Stmt::WriteOut { text, .. } => {
+                let text = self.eval_text(text, env, "write")?;
+                let stdout = std::io::stdout();
+                let mut out = stdout.lock();
+                let _ = out.write_all(&text);
+                let _ = out.flush();
+                Ok(Flow::Normal)
+            }
             Stmt::WriteFile { text, path, .. } => {
                 let text = match self.eval(text, env)? {
                     Value::Str(bytes) => bytes,

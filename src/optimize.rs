@@ -372,6 +372,10 @@ fn optimize_stmt(stmt: Stmt, stats: &mut Stats) -> Stmt {
             path: fold_expr(path, stats),
             line,
         },
+        Stmt::WriteOut { text, line } => Stmt::WriteOut {
+            text: fold_expr(text, stats),
+            line,
+        },
         Stmt::MakeDirectory { path, line } => Stmt::MakeDirectory {
             path: fold_expr(path, stats),
             line,

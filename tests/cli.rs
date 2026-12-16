@@ -734,6 +734,36 @@ fn bundled_libraries_resolve_from_outside_the_checkout() {
 }
 
 #[test]
+fn the_rusk_path_finds_installed_modules() {
+    let root = std::env::temp_dir().join(format!("rusk-path-import-{}", std::process::id()));
+    let library = root.join("lib").join("greeter");
+    let program = root.join("program");
+    std::fs::create_dir_all(&library).unwrap();
+    std::fs::create_dir_all(&program).unwrap();
+    std::fs::write(
+        library.join("greeter.rk"),
+        "to greet:\n    give back \"hello\"\n",
+    )
+    .unwrap();
+    let file = program.join("main.rk");
+    std::fs::write(&file, "import \"greeter\"\nsay greet\n").unwrap();
+
+    let out = Command::new(rusk())
+        .arg("check")
+        .arg(&file)
+        .current_dir(&program)
+        .env("RUSK_PATH", root.join("lib"))
+        .output()
+        .expect("rusk should start");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stdout.contains("looks good"), "{stdout}{stderr}");
+}
+
+#[test]
 fn every_fastlib_simple_module_checks() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let folder = root.join("fastlib").join("simple");

@@ -534,6 +534,14 @@ fn infer_stmts(
                     }
                 }
             }
+            Stmt::WriteOut { text, line } => {
+                let t = type_of(text, scope, sigs).map_err(|m| at(*line, m))?;
+                if let Some(t) = t {
+                    if t != Ty::Str {
+                        return Err(at(*line, format!("'write' needs text, but this is {t}")));
+                    }
+                }
+            }
             Stmt::WriteFile { text, path, line } => {
                 for (what, e) in [("text", text), ("path", path)] {
                     let t = type_of(e, scope, sigs).map_err(|m| at(*line, m))?;

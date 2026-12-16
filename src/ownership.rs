@@ -223,6 +223,9 @@ impl<'a> Checker<'a> {
                 Self::line_at(*line, self.expr(text, scope, Use::Read))?;
                 Self::line_at(*line, self.expr(path, scope, Use::Read))?;
             }
+            Stmt::WriteOut { text, line } => {
+                Self::line_at(*line, self.expr(text, scope, Use::Read))?;
+            }
             Stmt::MakeDirectory { path, line }
             | Stmt::RemoveFile { path, line }
             | Stmt::RemoveDirectory { path, line } => {

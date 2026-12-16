@@ -601,6 +601,7 @@ impl Codegen {
             Stmt::WriteFile { text, path, line } => {
                 self.write_file(text, path).map_err(|m| at(*line, m))
             }
+            Stmt::WriteOut { text, line } => self.write_out(text).map_err(|m| at(*line, m)),
             Stmt::MakeDirectory { path, line } => {
                 self.make_directory(path).map_err(|m| at(*line, m))
             }
@@ -855,6 +856,16 @@ impl Codegen {
             }
         }
         self.store_var(&var);
+        Ok(())
+    }
+
+    /// `write TEXT to screen`: text to standard output, with no newline.
+    fn write_out(&mut self, text: &Expr) -> Result<(), String> {
+        let ty = self.expr(text)?;
+        if ty != Ty::Str {
+            return Err(format!("'write' needs text, but this is {ty}"));
+        }
+        self.emit_write_text_value(1);
         Ok(())
     }
 
