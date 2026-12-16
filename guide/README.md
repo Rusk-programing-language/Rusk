@@ -27,13 +27,14 @@ and `rsktrace` modules. v1.3.0 adds native calls with `reserve`, `set
 byte`, `byte at`, `make code ready`, and `call foreign`, plus the `cffi`
 and `rskffi` libraries. v1.3.1 expands the `wheat` terminal library with a
 buffered screen grid, list, tabs, scrollbar, and chart widgets, and a
-layout constraint resolver. v1.4.0 adds type parameters to kinds and ships
+layout constraint resolver. v1.4.1 adds `write ... to screen`, `RUSK_PATH`, and
+the rpms `lib` layout. v1.4.0 adds type parameters to kinds and ships
 the `rpms` command in Linux release archives. v1.3.3 adds `rpms`, the Rusk package manager,
 with `.tea` packages, install and update commands, and the Rusk Package
 Index. v1.3.2 adds kinds and records, an ELF loader
 for FFI, and decimal numbers.
 
-This guide is for v1.4.0. For the exact language rules, see
+This guide is for v1.4.1. For the exact language rules, see
 [`docs/SPEC.md`](../docs/SPEC.md). For a quick overview, see the
 [`README`](../README.md).
 
@@ -235,7 +236,7 @@ Check the version:
 
 ```console
 $ rusk version
-rusk 1.4.0 — code, baked ahead of time
+rusk 1.4.1 — code, baked ahead of time
 ```
 
 ## 3. Your first program
@@ -373,7 +374,7 @@ that produced those images, so another machine can rebuild it.
 $ rusk toast hello.rk
 toasted hello.rk -> hello.tst (80.9 KB, aarch64, x86_64, windows-x86_64, 0 dependencies)
 $ rusk check hello.tst
-hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.4.0)
+hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.4.1)
   aarch64: 6.7 KB code, 357 B data, 1088.2 KB zeroed
   x86_64: 33.5 KB code, 357 B data, 1088.2 KB zeroed
   windows-x86_64: 39.2 KB code, 425 B data, 1088.2 KB zeroed
@@ -1211,18 +1212,31 @@ are not resolved.
 
 ```rusk
 warn "using the spare oven"   # standard error, with a newline
+write "working... " to screen # standard output, with no newline
 stop with 2                   # choose the process exit status
 ```
 
-`warn` writes to descriptor 2. `stop with N` exits immediately. In the
-full-screen session, `stop with` restores the terminal first.
+`warn` writes to descriptor 2. `write ... to screen` writes to descriptor 1
+without a newline, which is what cursor moves and prompts need. `stop with N`
+exits immediately. In the full-screen session, `stop with` restores the
+terminal first.
 
 ## 9. Imports
 
 `import` includes another file once. A relative path is resolved next to the
 importing file, then in `ruskmods/`, `rusklib/`, and `fastlib/` beside it, then
 in those same places in each parent directory, then in the current directory,
-and finally beside the compiler. Cycles are detected.
+then in each folder named by `RUSK_PATH` (split on `:`), and finally beside
+the compiler. Cycles are detected.
+
+`RUSK_PATH` is how installed packages become importable. `rpms install` puts a
+package's sources under `PREFIX/lib/NAME`, so:
+
+```console
+$ RUSK_PATH="$HOME/.rpms/lib" rusk run app.rk
+```
+
+finds `import "rkcurses"` from an installed rkcurses package.
 
 ```rusk
 import "lib/greetings"

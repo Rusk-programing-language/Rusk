@@ -1,10 +1,10 @@
-# The Rusk Language — Specification v1.4.0
+# The Rusk Language — Specification v1.4.1
 
 Rusk is a small, English-shaped language with an ahead-of-time compiler that
-emits native machine code directly. This document describes exactly what v1.4.0
+emits native machine code directly. This document describes exactly what v1.4.1
 accepts and what it guarantees.
 
-Status: **v1.4.0, Linux on AArch64 and x86-64, plus experimental Windows
+Status: **v1.4.1, Linux on AArch64 and x86-64, plus experimental Windows
 x86-64 output**. The compiler also builds and runs on Windows x86-64. Windows
 x86-64 programs can create native GUI windows through the `simple` primaries;
 on other targets those primaries are safe no-ops. Toast files (`.tst`) can hold
@@ -250,6 +250,9 @@ Rules:
   `burnt: that file path is too long`.
 - `warn VALUE` writes the value and a newline to standard error. It accepts the
   same values as `say`.
+- `write TEXT to screen` writes text to standard output with no newline. It is
+  the terminal-control form, for escape sequences and prompts; `write TEXT to
+  file PATH` remains the file form.
 - `stop with CODE` ends the program immediately with that exit status. It may
   appear in a block or a function; the ownership checker treats the statement
   as ending its path.
@@ -895,7 +898,9 @@ Resolution order, for a relative path:
 2. inside `ruskmods/`, `rusklib/`, and `fastlib/` next to that file;
 3. the same places in each parent directory of that file;
 4. the same places relative to the current directory;
-5. the same places beside the running compiler, so an installed compiler finds
+5. every folder in `RUSK_PATH`, split on `:` (`;` on Windows), searched like
+   the current directory;
+6. the same places beside the running compiler, so an installed compiler finds
    the libraries that shipped with it even when the program lives elsewhere.
 
 Each directory is checked completely before the next one, so a file beside the
@@ -1608,6 +1613,7 @@ resolver. v1.3.2 added kinds and records, an ELF loader with raw memory
 primaries, and decimal numbers. v1.3.3 added `rpms`, the Rusk package
 manager, with the `.tea` package format and the Rusk Package Index.
 v1.4.0 added type parameters to kinds and shipped the `rpms` command.
+v1.4.1 added `write ... to screen`, `RUSK_PATH`, and the rpms `lib` layout.
 What remains:
 
 - full self-hosting: writing the Rusk compiler itself in Rusk. The current

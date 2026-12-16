@@ -28,6 +28,10 @@ syscalls.
 
 ## Status
 
+v1.4.1 adds `write TEXT to screen` for output without a newline, `RUSK_PATH`
+for finding installed modules, and exposes rpms packages at
+`PREFIX/lib/NAME` so they can be imported.
+
 v1.4.0 adds type parameters to kinds (`kind Pair of A and B:`) and ships
 `rpms` as a command beside `rusk` in Linux release archives.
 
@@ -216,7 +220,7 @@ curl --proto '=https' --tlsv1.2 -sSf \
 ```
 
 ```console
-sh toastset --version 1.4.0
+sh toastset --version 1.4.1
 sh toastset --target aarch64-unknown-linux-musl
 sh toastset --bin-dir "$HOME/.local/bin"
 ```
@@ -250,7 +254,7 @@ opens at login? [y/N]` and creates `Rusk.lnk` in your personal Startup folder
 only after `y`. Answering `n`, passing `--no-startup`, or setting
 `TOASTSET_NO_STARTUP=1` skips the question. `--uninstall` removes the shortcut.
 Pass `--no-modify-path` (or `TOASTSET_NO_MODIFY_PATH=1`) to leave `PATH` alone,
-`--version 1.4.0` to pin a release, or `--bin-dir` to choose the directory.
+`--version 1.4.1` to pin a release, or `--bin-dir` to choose the directory.
 `curl.exe` and `tar.exe` ship with Windows 10 version 1803 and newer. Set
 `TOASTSET_POSIX_FORCE=1` only if you deliberately want the older POSIX-shell
 install path from Git Bash.
@@ -274,7 +278,7 @@ compiler can bake and embeds the source, so it can move between machines:
 $ rusk toast hello.rk
 toasted hello.rk -> hello.tst (80.9 KB, aarch64, x86_64, windows-x86_64, 0 dependencies)
 $ rusk check hello.tst
-hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.4.0)
+hello.tst is an intact toast (aarch64, x86_64, windows-x86_64, source hello.rk, built with rusk 1.4.1)
   aarch64: 6.7 KB code, 357 B data, 1088.2 KB zeroed
   x86_64: 33.5 KB code, 357 B data, 1088.2 KB zeroed
   windows-x86_64: 39.2 KB code, 425 B data, 1088.2 KB zeroed
@@ -534,10 +538,13 @@ say pad_left with "x"
 ```
 
 A bare module name is resolved next to the importing file, then in `ruskmods/`,
-`rusklib/`, and `fastlib/` beside it and in each parent directory. That means
-`import "math"` works from a program at the checkout root and from one in
-`examples/`, `import "wheat/table"` finds `rusklib/wheat/table.rk`, and
-`import "simple/simple"` finds `fastlib/simple/simple.rk`.
+`rusklib/`, and `fastlib/` beside it and in each parent directory, then in the
+current directory, then in every folder named by `RUSK_PATH` (split on `:`).
+That means `import "math"` works from a program at the checkout root and from
+one in `examples/`, `import "wheat/table"` finds `rusklib/wheat/table.rk`, and
+`import "simple/simple"` finds `fastlib/simple/simple.rk`. Installed rpms
+packages live under `PREFIX/lib`, so `RUSK_PATH="$HOME/.rpms/lib"` makes them
+importable.
 
 The checkout ships Rusk libraries under `ruskmods/`: focused generic modules
 (`math`, `date`, `time`, `random`, `statistics`, `json`, `toml`, `sys`, `os`,
